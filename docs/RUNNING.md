@@ -51,3 +51,19 @@ dscacheutil -q host -a name foo.internal       # after install -> 127.0.0.1
   (pure-Go resolver) — keep it for tests and builds.
 - In a restricted shell (e.g. sandbox) set writable caches:
   `GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomodcache`.
+
+## Temporary overrides (public domains)
+
+To make a public domain resolve locally, add an override in the Web UI
+(name, target, ≤24h TTL, accept-risk checkbox), then apply it:
+
+```bash
+sudo ./bin/localdns install
+```
+
+`install` writes `/etc/resolver/<domain>` for active overrides. While the
+override is active the DNS server answers locally; after it expires the
+query is forwarded to upstream resolvers (`dns.upstream`, default from
+`/etc/resolv.conf`), so the name returns to its real address instead of
+being black-holed. Extend an override from the UI (same risk confirmation)
+and re-run `sudo ./bin/localdns install` to re-arm it.

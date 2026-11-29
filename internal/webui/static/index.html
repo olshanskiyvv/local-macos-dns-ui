@@ -6,36 +6,44 @@
   <title>Local DNS Manager</title>
   <style>
     :root { color-scheme: light dark; font-family: system-ui, -apple-system, sans-serif; }
-    body { max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
-    h1 { font-size: 1.4rem; }
-    table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; }
-    th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid #8884; }
-    input, button { font: inherit; padding: .35rem .5rem; }
-    .row { display: flex; gap: .5rem; flex-wrap: wrap; margin: .5rem 0; }
+    body { max-width: 820px; margin: 2rem auto; padding: 0 1rem; }
+    h1 { font-size: 1.4rem; } h2 { font-size: 1.05rem; margin-top: 1.6rem; }
+    table { border-collapse: collapse; width: 100%; margin: .4rem 0 1rem; }
+    th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #8884; }
+    input, button, select { font: inherit; padding: .3rem .45rem; }
+    .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .4rem 0; }
     .status { padding: .5rem .75rem; border-radius: 8px; background: #8881; }
     .muted { opacity: .65; font-size: .9rem; }
+    .expired { opacity: .5; text-decoration: line-through; }
   </style>
 </head>
 <body>
-  <h1 id="title">Local DNS Manager</h1>
+  <h1>Local DNS Manager</h1>
   <div id="status" class="status">…</div>
+  <div class="muted">LAN IP: <span id="lanip">…</span></div>
 
-  <h2 id="records-head">Records</h2>
-  <table>
-    <thead><tr><th>Name</th><th>Target IP</th><th></th></tr></thead>
-    <tbody id="records"></tbody>
-  </table>
+  <h2>Records</h2>
+  <table><thead><tr><th>Name</th><th>Target IP</th><th></th></tr></thead>
+    <tbody id="records"></tbody></table>
   <div class="row">
-    <input id="name" placeholder="myapp.internal">
-    <input id="target" placeholder="127.0.0.1" value="127.0.0.1">
-    <button id="add">Add record</button>
+    <input id="r-name" placeholder="myapp.internal">
+    <input id="r-target" placeholder="127.0.0.1" value="127.0.0.1">
+    <button id="r-add">Add record</button>
+  </div>
+
+  <h2>Overrides <span class="muted">(public domains, temporary)</span></h2>
+  <table><thead><tr><th>Domain</th><th>Target</th><th>Expires</th><th></th></tr></thead>
+    <tbody id="overrides"></tbody></table>
+  <div class="row">
+    <input id="o-name" placeholder="example.com">
+    <input id="o-target" placeholder="127.0.0.1" value="127.0.0.1">
+    <input id="o-ttl" type="number" min="1" max="24" value="2" style="width:5rem"> h
+    <label><input id="o-risk" type="checkbox"> I accept the risk</label>
+    <button id="o-add">Add override</button>
   </div>
 
   <h2>Zones</h2>
   <div id="zones" class="muted"></div>
-
-  <h2>Overrides</h2>
-  <div id="overrides" class="muted"></div>
 
   <script src="/app.js"></script>
 </body>

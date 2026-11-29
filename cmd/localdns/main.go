@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"os/user"
 	"path/filepath"
@@ -182,6 +183,11 @@ func install() int {
 		return 1
 	}
 	if p, err := writePlist(); err == nil {
+		uid := os.Getenv("SUDO_UID")
+		if uid == "" {
+			uid = fmt.Sprintf("%d", os.Getuid())
+		}
+		_ = exec.Command("launchctl", "bootstrap", "gui/"+uid, p).Run()
 		fmt.Printf("wrote LaunchAgent %s\n  enable with: launchctl bootstrap gui/$(id -u) %s\n", p, p)
 	}
 	fmt.Println("installed resolver zones; start with: localdns serve")

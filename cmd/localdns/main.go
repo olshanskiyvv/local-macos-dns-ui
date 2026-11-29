@@ -170,6 +170,17 @@ func checkConfig(cfg config.Config) (issues []validate.Issue) {
 	return issues
 }
 
+func removeLegacy() {
+	_ = exec.Command("launchctl", "bootout", "system/"+launcher.LegacyProxyLabel).Run()
+	_ = os.Remove(filepath.Join("/Library/LaunchDaemons", launcher.LegacyProxyLabel+".plist"))
+	uid := os.Getenv("SUDO_UID")
+	if uid == "" {
+		uid = fmt.Sprintf("%d", os.Getuid())
+	}
+	_ = exec.Command("launchctl", "asuser", uid, "launchctl", "bootout", "gui/"+uid+"/"+launcher.LegacyLabel).Run()
+	_ = os.Remove(filepath.Join(userHome(), "Library", "LaunchAgents", launcher.LegacyLabel+".plist"))
+}
+
 func install() int {
 	path := configPath()
 	cfg, err := config.Load(path)
@@ -196,6 +207,7 @@ func install() int {
 		return 2
 	}
 
+	removeLegacy()
 	m := resolver.NewMacOS()
 	m.Port = cfg.DNS.Port
 	m.Nameserver = cfg.DNS.Listen
@@ -318,8 +330,15 @@ func uninstall() int {
 	}
 	_ = m.SyncHosts(nil, false)
 	_ = m.FlushCache()
-	p := filepath.Join(userHome(), "Library", "LaunchAgents", launcher.Label+".plist")
-	_ = os.Remove(p)
+	_ = exec.Command("launchctl", "bootout", "system/"+launcher.ProxyLabel).Run()
+	_ = os.Remove(filepath.Join("/Library/LaunchDaemons", launcher.ProxyLabel+".plist"))
+	uid := os.Getenv("SUDO_UID")
+	if uid == "" {
+		uid = fmt.Sprintf("%d", os.Getuid())
+	}
+	_ = exec.Command("launchctl", "asuser", uid, "launchctl", "bootout", "gui/"+uid+"/"+launcher.Label).Run()
+	_ = os.Remove(filepath.Join(userHome(), "Library", "LaunchAgents", launcher.Label+".plist"))
+	removeLegacy()
 	fmt.Println("removed resolver zones")
 	return 0
 }

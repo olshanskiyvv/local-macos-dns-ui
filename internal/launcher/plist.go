@@ -4,10 +4,16 @@ package launcher
 import "fmt"
 
 // Label is the launchd service label / bundle identifier.
-const Label = "com.olshanskiyvv.localdns"
+const Label = "ru.olshanskiyvv.localdns"
+
+// Legacy labels from the first release, removed during install.
+const (
+	LegacyLabel      = "com.olshanskiyvv.localdns"
+	LegacyProxyLabel = "com.olshanskiyvv.localdns.proxy"
+)
 
 // ProxyLabel is the root daemon that binds port 80.
-const ProxyLabel = "com.olshanskiyvv.localdns.proxy"
+const ProxyLabel = "ru.olshanskiyvv.localdns.proxy"
 
 // Plist renders a user LaunchAgent that keeps `localdns serve` running.
 func Plist(binPath string, webPort int) []byte {

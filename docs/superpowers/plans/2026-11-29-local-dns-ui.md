@@ -439,7 +439,7 @@ git commit -m "feat(webui): embedded UI and i18n scaffold"
 ```go
 func TestPlistHasLabelAndProgram(t *testing.T) {
 	p := string(Plist("/usr/local/bin/localdns", 8080))
-	if !strings.Contains(p, "com.olshanskiyvv.localdns") || !strings.Contains(p, "/usr/local/bin/localdns") { t.Fatalf("%s", p) }
+	if !strings.Contains(p, "ru.olshanskiyvv.localdns") || !strings.Contains(p, "/usr/local/bin/localdns") { t.Fatalf("%s", p) }
 }
 ```
 

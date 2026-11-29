@@ -93,5 +93,5 @@ Re-install to repair:
 ```bash
 make build
 sudo ./bin/localdns install          # bootouts + re-bootstraps the proxy on :80
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.olshanskiyvv.localdns.plist 2>/dev/null || true
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ru.olshanskiyvv.localdns.plist 2>/dev/null || true
 ```

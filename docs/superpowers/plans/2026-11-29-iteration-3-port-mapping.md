@@ -77,9 +77,9 @@
 
 **Interfaces:**
 - `func ProxyPlist(binPath string) []byte` — runs `localdns proxy`, `RunAtLoad`, `KeepAlive`.
-- `install` (as root) writes `/Library/LaunchDaemons/com.olshanskiyvv.localdns.proxy.plist` and `launchctl bootstrap system`.
+- `install` (as root) writes `/Library/LaunchDaemons/ru.olshanskiyvv.localdns.proxy.plist` and `launchctl bootstrap system`.
 
-- [ ] **Step 1: failing test** `TestProxyPlistHasLabel` (label `com.olshanskiyvv.localdns.proxy`, args contain `proxy`).
+- [ ] **Step 1: failing test** `TestProxyPlistHasLabel` (label `ru.olshanskiyvv.localdns.proxy`, args contain `proxy`).
 - [ ] **Step 2: run** → FAIL. **Step 3: implement.** **Step 4: run** → PASS.
 - [ ] **Step 5:** document the 80-binding flow and that it is applied by `sudo localdns install`.
 - [ ] **Step 6: commit.**

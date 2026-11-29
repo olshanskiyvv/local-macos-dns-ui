@@ -131,3 +131,16 @@ home directory. It prints the `launchctl bootstrap` error if loading fails.
 split-DNS routing. Verify with `dscacheutil -q host -a name <name>` or
 `ping <name>`, or query the local server explicitly:
 `dig @127.0.0.1 -p 5300 <name> A`.
+
+## Diagnostics
+
+```bash
+./bin/localdns doctor
+```
+
+Checks: the installed binary executes (catches code-signing kills), the DNS
+server answers, the system resolver routes the zone, resolver files, web UI,
+proxy on :80/:443, CA trust, and both launchd jobs.
+
+`install` now waits up to 8 seconds for DNS / Web UI / proxy to come up and
+exits non-zero (with the proxy log tail) if they do not.

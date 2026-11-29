@@ -20,6 +20,7 @@ import (
 
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/certs"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/config"
+	"github.com/olshanskiyvv/local-macos-dns-ui/internal/doctor"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/dnsserver"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/launcher"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/proxy"
@@ -64,6 +65,10 @@ func main() {
 			fmt.Fprintln(os.Stderr, "certs:", err)
 			os.Exit(1)
 		}
+	case "doctor":
+		if !doctorCmd() {
+			os.Exit(1)
+		}
 	case "status":
 		status()
 	default:
@@ -73,7 +78,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: localdns <serve|proxy|certs|install|uninstall|status>")
+	fmt.Fprintln(os.Stderr, "usage: localdns <serve|proxy|certs|install|uninstall|doctor|status>")
 }
 
 func configPath() string {
@@ -368,7 +373,14 @@ func install() int {
 		_ = exec.Command("launchctl", "asuser", uid, "launchctl", "bootstrap", "gui/"+uid, p).Run()
 		fmt.Printf("wrote LaunchAgent %s\n  enable with: launchctl bootstrap gui/$(id -u) %s\n", p, p)
 	}
-	fmt.Println("installed resolver zones; start with: localdns serve")
+	if err := waitReady(cfg, 8*time.Second); err != nil {
+		fmt.Fprintln(os.Stderr, "install failed:", err)
+		if tail := proxyLogTail(); tail != "" {
+			fmt.Fprintln(os.Stderr, "proxy log tail:\n"+tail)
+		}
+		return 1
+	}
+	fmt.Println("installed resolver zones; all services ready")
 	return 0
 }
 
@@ -470,6 +482,78 @@ func uninstall() int {
 	removeLegacy()
 	fmt.Println("removed resolver zones")
 	return 0
+}
+
+func doctorCmd() bool {
+	cfg, err := config.Load(configPath())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return false
+	}
+	results := doctor.Run(cfg, doctor.DefaultDeps())
+	for _, r := range results {
+		mark := "OK  "
+		if !r.OK {
+			mark = "FAIL"
+		}
+		fmt.Printf("[%s] %s", mark, r.Name)
+		if r.Detail != "" {
+			fmt.Printf(" - %s", r.Detail)
+		}
+		fmt.Println()
+	}
+	return doctor.AllOK(results)
+}
+
+func httpOK(url string) bool {
+	c := &http.Client{Timeout: 2 * time.Second}
+	resp, err := c.Get(url)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+func dialOK(addr string) bool {
+	conn, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+func waitReady(cfg config.Config, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		dnsOK := ourDNSUp(cfg)
+		webOK := httpOK(fmt.Sprintf("http://%s:%d/api/status", cfg.WebUI.Listen, cfg.WebUI.Port))
+		proxyOK := dialOK("127.0.0.1:80")
+		tlsOK := true
+		if cfg.Proxy.TLS.Enabled {
+			tlsOK = dialOK(net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.Proxy.TLS.Port)))
+		}
+		if dnsOK && webOK && proxyOK && tlsOK {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("not ready after %s: dns=%v webui=%v proxy80=%v tls=%v", timeout, dnsOK, webOK, proxyOK, tlsOK)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+func proxyLogTail() string {
+	b, err := os.ReadFile("/tmp/localdns-proxy.err")
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) > 6 {
+		lines = lines[len(lines)-6:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func status() {

@@ -77,5 +77,5 @@ func ProxyPlist(binPath, configPath string, tls bool) []byte {
   <string>/tmp/localdns-proxy.err</string>
 </dict>
 </plist>
-`, ProxyLabel, binPath, configPath, tlsArg(tls)))
+`, ProxyLabel, binPath, tlsArg(tls), configPath))
 }

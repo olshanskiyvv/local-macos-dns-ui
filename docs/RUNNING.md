@@ -117,8 +117,10 @@ trust later: `sudo security remove-trusted-cert -d <ca.crt>`.
 ### Toggles
 
 HTTPS and the HTTP→HTTPS redirect are checkboxes in the Web UI **Settings** card.
-Save, then re-run `sudo ./bin/localdns install` to apply (install restarts the
-proxy daemon and only passes `--tls` when HTTPS is enabled).
+Click **Save settings**, then **Apply**: Apply asks for your macOS admin password
+(`osascript ... with administrator privileges`) and runs `install` without a
+terminal. `install` restarts the proxy daemon and only passes `--tls` when HTTPS
+is enabled.
 
 `install` now copies the binary to `/usr/local/bin/localdns` and points both
 launchd jobs there, so the system daemon does not depend on a path inside your

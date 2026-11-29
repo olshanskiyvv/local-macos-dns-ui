@@ -2,6 +2,7 @@
 package webui
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -24,10 +26,22 @@ type Server struct {
 	mu      sync.Mutex
 	cfgPath string
 	mux     *http.ServeMux
+	apply   func() (string, error)
+}
+
+// defaultApply runs `localdns install` as root through the standard macOS
+// administrator prompt. The command is fixed; no request data is interpolated.
+func defaultApply() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "osascript", "-e",
+		`do shell script "/usr/local/bin/localdns install 2>&1" with administrator privileges`)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }
 
 func NewServer(cfgPath string) *Server {
-	s := &Server{cfgPath: cfgPath, mux: http.NewServeMux()}
+	s := &Server{cfgPath: cfgPath, mux: http.NewServeMux(), apply: defaultApply}
 	s.routes()
 	return s
 }
@@ -44,6 +58,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/records/{id}", s.deleteRecord)
 	s.mux.HandleFunc("POST /api/validate", s.validate)
 	s.mux.HandleFunc("GET /api/status", s.status)
+	s.mux.HandleFunc("POST /api/apply", s.applyConfig)
 	s.mux.HandleFunc("GET /api/local-ip", s.localIP)
 	s.mux.HandleFunc("GET /api/overrides", s.listOverrides)
 	s.mux.HandleFunc("POST /api/overrides", s.addOverride)
@@ -258,6 +273,21 @@ func (s *Server) validate(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, validate.CheckConfig(c))
+}
+
+// applyConfig runs the privileged install. It requires a custom header so a
+// cross-origin page cannot trigger it, and the OS admin prompt is the final gate.
+func (s *Server) applyConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-LocalDNS") != "1" {
+		http.Error(w, "missing X-LocalDNS header", http.StatusForbidden)
+		return
+	}
+	out, err := s.apply()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "output": out, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": out})
 }
 
 func (s *Server) status(w http.ResponseWriter, _ *http.Request) {

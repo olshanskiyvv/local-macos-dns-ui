@@ -14,6 +14,8 @@ async function api(path, opts) {
       if (j[0] && j[0].message) msg = j[0].message;
     } else if (j && j.message) {
       msg = j.message;
+    } else if (j && j.error) {
+      msg = j.error;
     }
   } catch (e) { /* keep raw text */ }
   throw Object.assign(new Error(msg), { issues });
@@ -263,11 +265,34 @@ function confirmDialog(text) {
   });
 }
 
+async function applyChanges() {
+  const btn = $("apply-settings");
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Applying…";
+  try {
+    const r = await api("/api/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-LocalDNS": "1" },
+      body: "{}",
+    });
+    if (r && r.output) console.log(r.output);
+    toast(r && r.ok ? "Applied — services restarted" : "Apply failed");
+    load();
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
+  }
+}
+
 $("tls-enabled").addEventListener("change", () => {
   $("tls-redirect").disabled = !$("tls-enabled").checked;
   if (!$("tls-enabled").checked) $("tls-redirect").checked = false;
 });
 $("save-settings").onclick = saveSettings;
+$("apply-settings").onclick = applyChanges;
 $("add-record").onclick = () => openRecordDialog(null);
 $("add-override").onclick = () => openOverrideDialog(null);
 

@@ -150,3 +150,28 @@ func TestAllowsLocalZoneOrigin(t *testing.T) {
 		t.Fatalf("origin rejected: %d", rr.Code)
 	}
 }
+
+func TestApplyRequiresCustomHeader(t *testing.T) {
+	s, _ := newTestServer(t)
+	rr := serve(s, "POST", "/api/apply", "{}", "application/json")
+	if rr.Code != 403 {
+		t.Fatalf("code=%d", rr.Code)
+	}
+}
+
+func TestApplyRunsHandler(t *testing.T) {
+	s, _ := newTestServer(t)
+	s.apply = func() (string, error) { return "installed ok", nil }
+	req := httptest.NewRequest("POST", "/api/apply", strings.NewReader("{}"))
+	req.Host = "127.0.0.1"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-LocalDNS", "1")
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != 200 {
+		t.Fatalf("code=%d body=%s", rr.Code, rr.Body)
+	}
+	if !strings.Contains(rr.Body.String(), "installed ok") {
+		t.Fatalf("body=%s", rr.Body)
+	}
+}

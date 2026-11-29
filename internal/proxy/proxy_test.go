@@ -1,13 +1,20 @@
 package proxy
 
 import (
+	"bufio"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 
+	"github.com/olshanskiyvv/local-macos-dns-ui/internal/certs"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/config"
 )
 
@@ -102,5 +109,52 @@ func TestReloadsConfigFromDisk(t *testing.T) {
 	}
 	if got := do(s, "myapp.internal"); got.Body.String() != "A" {
 		t.Fatalf("did not reload: %q", got.Body.String())
+	}
+}
+
+func TestTLSServesRecordWithLocalCA(t *testing.T) {
+	host, port := backend(t, "TLS-A")
+	cfg := config.Default()
+	cfg.Proxy.TLS.Enabled = true
+	cfg.Records = []config.Record{{Name: "myapp.internal", Target: host, Port: port}}
+
+	dir := t.TempDir()
+	if err := certs.Ensure(dir, []string{"myapp.internal"}); err != nil {
+		t.Fatal(err)
+	}
+	tlsCfg, err := certs.TLSConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(cfg)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = s.ServeTLS(ln, tlsCfg) }()
+
+	caPEM, err := os.ReadFile(filepath.Join(dir, "ca.crt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(caPEM) {
+		t.Fatal("could not add CA")
+	}
+	conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{RootCAs: pool, ServerName: "myapp.internal"})
+	if err != nil {
+		t.Fatalf("tls dial: %v", err)
+	}
+	defer conn.Close()
+	if _, err := fmt.Fprintf(conn, "GET / HTTP/1.1\r\nHost: myapp.internal\r\nConnection: close\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if string(body) != "TLS-A" {
+		t.Fatalf("body=%q", body)
 	}
 }

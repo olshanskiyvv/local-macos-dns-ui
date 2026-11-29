@@ -95,3 +95,18 @@ make build
 sudo ./bin/localdns install          # bootouts + re-bootstraps the proxy on :80
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ru.olshanskiyvv.localdns.plist 2>/dev/null || true
 ```
+
+## HTTPS (local CA)
+
+```bash
+./bin/localdns certs        # generates CA + leaf with exact SANs for records/webui
+sudo ./bin/localdns install # trusts the CA in the system keychain + runs `proxy --port 80 --tls`
+```
+
+The leaf covers every **exact** record name (not `*.internal` — a wildcard over a
+single-label suffix is rejected by browsers as a hostname mismatch). When you add
+or rename a record, re-run `sudo ./bin/localdns install` to re-issue the leaf;
+plain HTTP keeps working meanwhile. Then open `https://myapp.internal/`.
+
+The CA lives at `~/Library/Application Support/localdns/certs/ca.crt`. To remove
+trust later: `sudo security remove-trusted-cert -d <ca.crt>`.

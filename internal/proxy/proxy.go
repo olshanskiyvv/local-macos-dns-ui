@@ -2,6 +2,7 @@
 package proxy
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
@@ -67,6 +68,11 @@ func (s *Server) current() config.Config {
 }
 
 func (s *Server) Handler() http.Handler { return http.HandlerFunc(s.serve) }
+
+// ServeTLS serves the proxy over an existing listener with the given TLS config.
+func (s *Server) ServeTLS(ln net.Listener, cfg *tls.Config) error {
+	return (&http.Server{Handler: s.Handler()}).Serve(tls.NewListener(ln, cfg))
+}
 
 func (s *Server) ListenAndServe() error {
 	cfg := s.current()

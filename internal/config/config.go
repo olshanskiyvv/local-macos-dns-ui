@@ -43,9 +43,15 @@ type WebUIConfig struct {
 	Port   int    `json:"port"`
 }
 
+type ProxyTLS struct {
+	Enabled bool `json:"enabled"`
+	Port    int  `json:"port"`
+}
+
 type ProxyConfig struct {
-	Listen string `json:"listen"`
-	Port   int    `json:"port"`
+	Listen string   `json:"listen"`
+	Port   int      `json:"port"`
+	TLS    ProxyTLS `json:"tls"`
 }
 
 type Config struct {
@@ -68,7 +74,7 @@ func Default() Config {
 		Zones:      []Zone{{TLD: "internal"}},
 		DNS:        DNSConfig{Listen: "127.0.0.1", Port: 5300},
 		WebUI:      WebUIConfig{Name: "local-dns-ui", Listen: "127.0.0.1", Port: 8080},
-		Proxy:      ProxyConfig{Listen: "127.0.0.1", Port: 8080},
+		Proxy:      ProxyConfig{Listen: "127.0.0.1", Port: 8080, TLS: ProxyTLS{Port: 443}},
 		Records:    []Record{},
 		Overrides:  []Override{},
 	}

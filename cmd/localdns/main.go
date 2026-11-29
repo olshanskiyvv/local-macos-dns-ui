@@ -18,6 +18,7 @@ import (
 
 	"github.com/miekg/dns"
 
+	"github.com/olshanskiyvv/local-macos-dns-ui/internal/certs"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/config"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/dnsserver"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/launcher"
@@ -35,13 +36,17 @@ func main() {
 	switch os.Args[1] {
 	case "proxy":
 		port := 0
+		useTLS := false
 		args := os.Args[2:]
 		for i := 0; i < len(args); i++ {
 			if args[i] == "--port" && i+1 < len(args) {
 				port, _ = strconv.Atoi(args[i+1])
 			}
+			if args[i] == "--tls" {
+				useTLS = true
+			}
 		}
-		if err := runProxy(port); err != nil {
+		if err := runProxy(port, useTLS); err != nil {
 			fmt.Fprintln(os.Stderr, "proxy:", err)
 			os.Exit(1)
 		}
@@ -54,6 +59,11 @@ func main() {
 		os.Exit(install())
 	case "uninstall":
 		os.Exit(uninstall())
+	case "certs":
+		if err := generateCerts(); err != nil {
+			fmt.Fprintln(os.Stderr, "certs:", err)
+			os.Exit(1)
+		}
 	case "status":
 		status()
 	default:
@@ -63,7 +73,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: localdns <serve|proxy|install|uninstall|status>")
+	fmt.Fprintln(os.Stderr, "usage: localdns <serve|proxy|certs|install|uninstall|status>")
 }
 
 func configPath() string {
@@ -141,13 +151,77 @@ func ourDNSUp(cfg config.Config) bool {
 	return err == nil && resp != nil && len(resp.Answer) > 0
 }
 
-func runProxy(port int) error {
+func certsDir() string {
+	return filepath.Join(filepath.Dir(configPath()), "certs")
+}
+
+func certNames(cfg config.Config) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(n string) {
+		n = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n)), ".")
+		if n == "" || !strings.Contains(n, ".") || seen[n] {
+			return
+		}
+		seen[n] = true
+		out = append(out, n)
+	}
+	for _, r := range cfg.Records {
+		add(r.Name)
+	}
+	add(cfg.WebUI.Name)
+	now := time.Now()
+	for _, o := range cfg.Overrides {
+		if now.Before(o.ExpiresAt) {
+			add(o.Name)
+		}
+	}
+	return out
+}
+
+func generateCerts() error {
+	cfg, err := config.Load(configPath())
+	if err != nil {
+		return err
+	}
+	dir := certsDir()
+	if err := certs.Ensure(dir, certNames(cfg)); err != nil {
+		return err
+	}
+	fmt.Printf("CA:   %s\nleaf: %s\n", certs.CAPath(dir), filepath.Join(dir, "leaf.crt"))
+	fmt.Printf("trust it (once):\n  sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain %s\n", certs.CAPath(dir))
+	return nil
+}
+
+func runProxy(port int, useTLS bool) error {
 	s, err := proxy.NewFromPath(configPath(), port)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("proxy on %s\n", configPath())
-	return s.ListenAndServe()
+	cfg, err := config.Load(configPath())
+	if err != nil {
+		return err
+	}
+	if !useTLS && !cfg.Proxy.TLS.Enabled {
+		return s.ListenAndServe()
+	}
+	tlsCfg, err := certs.TLSConfig(certsDir())
+	if err != nil {
+		return fmt.Errorf("TLS certificates missing (run `localdns certs`): %w", err)
+	}
+	addr := net.JoinHostPort(cfg.Proxy.Listen, strconv.Itoa(cfg.Proxy.TLS.Port))
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	go func() {
+		if err := s.ListenAndServe(); err != nil {
+			fmt.Fprintln(os.Stderr, "http proxy:", err)
+		}
+	}()
+	fmt.Printf("HTTPS proxy on %s\n", addr)
+	return s.ServeTLS(ln, tlsCfg)
 }
 
 func checkConfig(cfg config.Config) (issues []validate.Issue) {
@@ -224,6 +298,15 @@ func install() int {
 	}
 
 	removeLegacy()
+	if err := certs.Ensure(certsDir(), certNames(cfg)); err != nil {
+		fmt.Fprintln(os.Stderr, "certificates:", err)
+		return 1
+	}
+	if out, err := exec.Command("security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain", certs.CAPath(certsDir())).CombinedOutput(); err != nil {
+		fmt.Printf("could not trust the CA automatically: %v %s\n  add it manually:\n  sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain %s\n", err, strings.TrimSpace(string(out)), certs.CAPath(certsDir()))
+	} else {
+		fmt.Println("CA trusted in the system keychain")
+	}
 	m := resolver.NewMacOS()
 	m.Port = cfg.DNS.Port
 	m.Nameserver = cfg.DNS.Listen

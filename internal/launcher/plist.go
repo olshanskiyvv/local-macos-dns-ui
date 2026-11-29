@@ -56,6 +56,7 @@ func ProxyPlist(binPath, configPath string) []byte {
     <string>proxy</string>
     <string>--port</string>
     <string>80</string>
+    <string>--tls</string>
   </array>
   <key>RunAtLoad</key>
   <true/>

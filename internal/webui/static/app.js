@@ -29,13 +29,33 @@ function putJSON(path, body) {
 }
 
 let toastTimer;
-function toast(msg, isErr) {
+function toast(msg, isErr, sticky) {
   const el = $("toast");
   el.textContent = msg;
   el.classList.toggle("err", !!isErr);
   el.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+  if (!sticky) {
+    toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+}
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+function isNetworkError(e) {
+  return e instanceof TypeError || /load failed|failed to fetch|network/i.test(e.message);
+}
+async function waitForServer(timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      await api("/api/status");
+      return true;
+    } catch (e) {
+      await sleep(700);
+    }
+  }
+  return false;
 }
 
 function el(tag, cls, text) {
@@ -270,6 +290,7 @@ async function applyChanges() {
   const prev = btn.textContent;
   btn.disabled = true;
   btn.textContent = "Applying…";
+  toast("Waiting for administrator approval…", false, true);
   try {
     const r = await api("/api/apply", {
       method: "POST",
@@ -277,14 +298,24 @@ async function applyChanges() {
       body: "{}",
     });
     if (r && r.output) console.log(r.output);
-    toast(r && r.ok ? "Applied — services restarted" : "Apply failed");
+    if (r && r.ok) {
+      toast("Applied — services are ready", false);
+    } else {
+      toast("Apply failed: " + ((r && r.error) || "unknown error"), true, true);
+    }
     load();
   } catch (e) {
-    if (e instanceof TypeError || /load failed|failed to fetch|network/i.test(e.message)) {
-      toast("Apply is running — waiting for the server…");
-      setTimeout(load, 2500);
+    if (isNetworkError(e)) {
+      toast("Server restarted — waiting for it to come back…", false, true);
+      const back = await waitForServer(30000);
+      if (back) {
+        toast("Server is back — applied", false);
+        load();
+      } else {
+        toast("Server did not come back — run `localdns doctor`", true, true);
+      }
     } else {
-      toast(e.message, true);
+      toast(e.message, true, true);
     }
   } finally {
     btn.disabled = false;

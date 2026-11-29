@@ -35,7 +35,7 @@ func defaultApply() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "osascript", "-e",
-		`do shell script "/usr/local/bin/localdns install 2>&1" with administrator privileges`)
+		`do shell script "/usr/local/bin/localdns install --keep-agent 2>&1" with administrator privileges`)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

@@ -280,7 +280,12 @@ async function applyChanges() {
     toast(r && r.ok ? "Applied — services restarted" : "Apply failed");
     load();
   } catch (e) {
-    toast(e.message, true);
+    if (e instanceof TypeError || /load failed|failed to fetch|network/i.test(e.message)) {
+      toast("Apply is running — waiting for the server…");
+      setTimeout(load, 2500);
+    } else {
+      toast(e.message, true);
+    }
   } finally {
     btn.disabled = false;
     btn.textContent = prev;

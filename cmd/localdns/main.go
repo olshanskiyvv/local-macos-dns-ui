@@ -57,7 +57,13 @@ func main() {
 			os.Exit(1)
 		}
 	case "install":
-		os.Exit(install())
+		keepAgent := false
+		for _, a := range os.Args[2:] {
+			if a == "--keep-agent" {
+				keepAgent = true
+			}
+		}
+		os.Exit(install(keepAgent))
 	case "uninstall":
 		os.Exit(uninstall())
 	case "certs":
@@ -269,7 +275,7 @@ func removeLegacy() {
 	_ = os.Remove(filepath.Join(userHome(), "Library", "LaunchAgents", launcher.LegacyLabel+".plist"))
 }
 
-func install() int {
+func install(keepAgent bool) int {
 	path := configPath()
 	cfg, err := config.Load(path)
 	if err != nil {
@@ -371,9 +377,18 @@ func install() int {
 		if uid == "" {
 			uid = fmt.Sprintf("%d", os.Getuid())
 		}
-		_ = exec.Command("launchctl", "asuser", uid, "launchctl", "bootout", "gui/"+uid+"/"+launcher.Label).Run()
-		_ = exec.Command("launchctl", "asuser", uid, "launchctl", "bootstrap", "gui/"+uid, p).Run()
-		fmt.Printf("wrote LaunchAgent %s\n  enable with: launchctl bootstrap gui/$(id -u) %s\n", p, p)
+		running := exec.Command("launchctl", "asuser", uid, "launchctl", "print", "gui/"+uid+"/"+launcher.Label).Run() == nil
+		if keepAgent && running {
+			fmt.Printf("kept running LaunchAgent %s (no restart requested)\n", p)
+		} else {
+			_ = exec.Command("launchctl", "asuser", uid, "launchctl", "bootout", "gui/"+uid+"/"+launcher.Label).Run()
+			time.Sleep(400 * time.Millisecond)
+			if out, err := exec.Command("launchctl", "asuser", uid, "launchctl", "bootstrap", "gui/"+uid, p).CombinedOutput(); err != nil {
+				fmt.Printf("could not bootstrap user agent: %v\n  %s\n", err, strings.TrimSpace(string(out)))
+			} else {
+				fmt.Printf("user agent loaded: %s\n", p)
+			}
+		}
 	}
 	if err := waitReady(cfg, 8*time.Second); err != nil {
 		fmt.Fprintln(os.Stderr, "install failed:", err)

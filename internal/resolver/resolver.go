@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -131,6 +132,48 @@ func (m *MacOS) SyncHosts(entries []HostEntry, enabled bool) error {
 		out = append(out, endMarker)
 	}
 	return os.WriteFile(m.HostsPath, []byte(strings.Join(out, "\n")+"\n"), 0o644)
+}
+
+// RemoveStaleZones deletes resolver files that point at our DNS server but are
+// no longer configured (only files we clearly own are touched).
+func (m *MacOS) RemoveStaleZones(keep []string) error {
+	entries, err := os.ReadDir(m.ResolverDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	keepSet := map[string]bool{}
+	for _, k := range keep {
+		keepSet[k] = true
+	}
+	for _, e := range entries {
+		if e.IsDir() || keepSet[e.Name()] {
+			continue
+		}
+		p := filepath.Join(m.ResolverDir, e.Name())
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		ns, port := "\x00", -1
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "nameserver") {
+				ns = strings.TrimSpace(strings.TrimPrefix(line, "nameserver"))
+			}
+			if strings.HasPrefix(line, "port") {
+				if n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "port"))); err == nil {
+					port = n
+				}
+			}
+		}
+		if ns == m.ns() && port == m.port() {
+			_ = os.Remove(p)
+		}
+	}
+	return nil
 }
 
 func (m *MacOS) FlushCache() error {

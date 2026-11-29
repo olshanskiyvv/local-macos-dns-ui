@@ -125,15 +125,53 @@ function renderOverrides(overrides) {
 }
 
 function renderSettings(cfg) {
+  state.cfg = cfg;
+  const zones = $("zones");
+  zones.textContent = "";
+  for (const z of cfg.zones || []) {
+    const chip = el("span", "chip", "." + z.tld);
+    const x = el("button", "chip-x", "×");
+    x.type = "button";
+    x.title = "Remove zone";
+    x.onclick = () => {
+      cfg.zones = cfg.zones.filter((o) => o.tld !== z.tld);
+      if (!cfg.zones.some((o) => o.tld === cfg.default_tld)) {
+        cfg.default_tld = cfg.zones.length ? cfg.zones[0].tld : "";
+      }
+      renderSettings(cfg);
+    };
+    chip.append(x);
+    zones.append(chip);
+  }
+  const sel = $("default-zone");
+  sel.textContent = "";
+  for (const z of cfg.zones || []) {
+    const o = el("option", null, z.tld);
+    o.value = z.tld;
+    if (z.tld === cfg.default_tld) o.selected = true;
+    sel.append(o);
+  }
+  $("single-word").checked = !!(cfg.single_word_names && cfg.single_word_names.enabled);
   const tls = cfg.proxy && cfg.proxy.tls ? cfg.proxy.tls : {};
   $("tls-enabled").checked = !!tls.enabled;
   $("tls-redirect").checked = !!tls.redirect;
   $("tls-redirect").disabled = !tls.enabled;
 }
 
+function addZone() {
+  if (!state.cfg) return;
+  const v = $("new-zone").value.trim().toLowerCase().replace(/^\./, "");
+  if (!v) return;
+  if (!state.cfg.zones.some((z) => z.tld === v)) state.cfg.zones.push({ tld: v });
+  $("new-zone").value = "";
+  renderSettings(state.cfg);
+}
+
 async function saveSettings() {
   if (!state.cfg) return;
   const cfg = JSON.parse(JSON.stringify(state.cfg));
+  cfg.default_tld = $("default-zone").value;
+  cfg.single_word_names = { enabled: $("single-word").checked };
   cfg.proxy = cfg.proxy || {};
   cfg.proxy.tls = cfg.proxy.tls || {};
   cfg.proxy.tls.enabled = $("tls-enabled").checked;
@@ -328,6 +366,8 @@ $("tls-enabled").addEventListener("change", () => {
   if (!$("tls-enabled").checked) $("tls-redirect").checked = false;
 });
 $("save-settings").onclick = saveSettings;
+$("add-zone").onclick = addZone;
+$("new-zone").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addZone(); } });
 $("apply-settings").onclick = applyChanges;
 $("add-record").onclick = () => openRecordDialog(null);
 $("add-override").onclick = () => openOverrideDialog(null);

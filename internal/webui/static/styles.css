@@ -70,7 +70,9 @@ tbody tr:last-child td, tbody tr:last-child th { border-block-end: 0; }
 .badge.active { background: var(--ok-soft); color: var(--ok); }
 .badge.expired { background: var(--surface-2); color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { padding: 4px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-family: var(--mono); font-size: .82rem; font-weight: 600; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-family: var(--mono); font-size: .82rem; font-weight: 600; }
+.chip-x { border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; line-height: 1; padding: 2px 4px; opacity: .7; }
+.chip-x:hover { opacity: 1; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; font-size: .9rem; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; font-family: var(--mono); }
@@ -91,6 +93,8 @@ dialog h1 { margin: 0; font-size: 1.15rem; }
 .field { display: grid; gap: 6px; }
 label { font-size: .85rem; font-weight: 600; color: var(--muted); }
 .optional { font-weight: 400; opacity: .75; }
+.field select { font: inherit; font-size: 1rem; font-weight: 400; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; inline-size: 100%; }
+.field select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
 .field input { font: inherit; font-size: 1rem; font-weight: 400; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; inline-size: 100%; }
 .field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
 .field input:user-invalid { border-color: var(--danger); background: var(--danger-soft); }

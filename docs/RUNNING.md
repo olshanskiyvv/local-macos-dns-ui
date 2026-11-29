@@ -146,3 +146,11 @@ proxy on :80/:443, CA trust, and both launchd jobs.
 
 `install` now waits up to 8 seconds for DNS / Web UI / proxy to come up and
 exits non-zero (with the proxy log tail) if they do not.
+
+## Settings from the UI
+
+The **Settings** card edits zones (add/remove), the default zone, single-word
+names, HTTPS and the HTTP→HTTPS redirect. **Save settings** writes the JSON;
+**Apply** runs `install --keep-agent` (system daemon only) with the macOS admin
+prompt. Removing a zone also removes its `/etc/resolver/<zone>` on the next Apply.
+DNS/WebUI ports stay in the JSON file (changing them needs a full restart).

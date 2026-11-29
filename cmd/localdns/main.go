@@ -352,6 +352,13 @@ func install(keepAgent bool) int {
 		return 1
 	}
 	chownToUser(path)
+	zoneNames := make([]string, 0, len(cfg.Zones))
+	for _, z := range cfg.Zones {
+		zoneNames = append(zoneNames, z.TLD)
+	}
+	if err := m.RemoveStaleZones(zoneNames); err != nil {
+		fmt.Fprintln(os.Stderr, "remove stale zones:", err)
+	}
 	entries := hostEntries(cfg)
 	if err := m.SyncHosts(entries, cfg.SingleWordNames.Enabled); err != nil {
 		fmt.Fprintln(os.Stderr, "sync hosts:", err)

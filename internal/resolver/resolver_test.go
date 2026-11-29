@@ -141,3 +141,31 @@ func TestRemoveOverride(t *testing.T) {
 		t.Fatal("file still present")
 	}
 }
+
+func TestRemoveStaleZones(t *testing.T) {
+	dir := t.TempDir()
+	m := &MacOS{ResolverDir: dir, Port: 5300}
+	if err := m.InstallZone("old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.InstallZone("keep"); err != nil {
+		t.Fatal(err)
+	}
+	// a foreign file must survive
+	foreign := filepath.Join(dir, "foreign")
+	if err := os.WriteFile(foreign, []byte("nameserver 10.0.0.1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RemoveStaleZones([]string{"keep"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "old")); !os.IsNotExist(err) {
+		t.Fatal("stale zone not removed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "keep")); err != nil {
+		t.Fatal("kept zone removed")
+	}
+	if _, err := os.Stat(foreign); err != nil {
+		t.Fatal("foreign file removed")
+	}
+}

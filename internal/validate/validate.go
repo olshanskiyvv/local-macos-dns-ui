@@ -239,3 +239,27 @@ func CheckRecord(cfg config.Config, rec config.Record) []Issue {
 	}
 	return out
 }
+
+// CheckOverride validates a global-domain override.
+func CheckOverride(cfg config.Config, o config.Override) []Issue {
+	var out []Issue
+	name := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(o.Name), "."))
+	if !strings.Contains(name, ".") {
+		out = append(out, Issue{Field: "override.name", Message: "override domain must be fully-qualified (e.g. example.com)", Severity: SeverityBlock})
+	}
+	for _, z := range cfg.Zones {
+		zone := norm(z.TLD)
+		if name == zone || strings.HasSuffix(name, "."+zone) {
+			out = append(out, Issue{Field: "override.name", Message: fmt.Sprintf("%q is inside zone .%s; use a zone record instead", o.Name, zone), Severity: SeverityBlock})
+		}
+	}
+	if net.ParseIP(o.Target) == nil {
+		out = append(out, Issue{Field: "override.target", Message: fmt.Sprintf("target %q is not a valid IP address", o.Target), Severity: SeverityBlock})
+	}
+	for _, x := range cfg.Overrides {
+		if x.ID != o.ID && strings.EqualFold(x.Name, o.Name) {
+			out = append(out, Issue{Field: "override.name", Message: fmt.Sprintf("override for %q already exists", o.Name), Severity: SeverityBlock})
+		}
+	}
+	return out
+}

@@ -100,3 +100,44 @@ func TestSyncHostsDisabledRemovesBlock(t *testing.T) {
 		t.Fatalf("user line lost: %q", b)
 	}
 }
+
+func TestInstallOverrideWritesResolverFile(t *testing.T) {
+	dir := t.TempDir()
+	m := &MacOS{ResolverDir: dir, Port: 5300}
+	if err := m.InstallOverride("example.com"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "example.com"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "nameserver 127.0.0.1") || !strings.Contains(string(b), "port 5300") {
+		t.Fatalf("file=%q", b)
+	}
+}
+
+func TestOverrideRejectsTraversal(t *testing.T) {
+	m := &MacOS{ResolverDir: t.TempDir()}
+	for _, bad := range []string{"../hosts", "a/b", ".", "..", ""} {
+		if err := m.InstallOverride(bad); err == nil {
+			t.Errorf("InstallOverride(%q) accepted", bad)
+		}
+		if err := m.RemoveOverride(bad); err == nil {
+			t.Errorf("RemoveOverride(%q) accepted", bad)
+		}
+	}
+}
+
+func TestRemoveOverride(t *testing.T) {
+	dir := t.TempDir()
+	m := &MacOS{ResolverDir: dir}
+	if err := m.InstallOverride("example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RemoveOverride("example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "example.com")); !os.IsNotExist(err) {
+		t.Fatal("file still present")
+	}
+}

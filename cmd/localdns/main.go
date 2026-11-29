@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -101,6 +102,12 @@ func checkConfig(cfg config.Config) (issues []validate.Issue) {
 	for _, z := range cfg.Zones {
 		issues = append(issues, checker.CheckZoneResolver(z.TLD)...)
 	}
+	for _, o := range cfg.Overrides {
+		if time.Now().Before(o.ExpiresAt) {
+			domain := strings.ToLower(strings.TrimSuffix(o.Name, "."))
+			issues = append(issues, checker.CheckZoneResolver(domain)...)
+		}
+	}
 	return issues
 }
 
@@ -138,6 +145,32 @@ func install() int {
 			fmt.Fprintln(os.Stderr, "install zone:", err)
 			return 1
 		}
+	}
+	active := map[string]bool{}
+	for _, o := range cfg.Overrides {
+		domain := strings.ToLower(strings.TrimSuffix(o.Name, "."))
+		if time.Now().Before(o.ExpiresAt) {
+			if err := m.InstallOverride(domain); err != nil {
+				fmt.Fprintln(os.Stderr, "install override:", err)
+				return 1
+			}
+			active[domain] = true
+		} else {
+			_ = m.RemoveOverride(domain)
+		}
+	}
+	for _, d := range cfg.AppliedOverrides {
+		if !active[d] {
+			_ = m.RemoveOverride(d)
+		}
+	}
+	cfg.AppliedOverrides = cfg.AppliedOverrides[:0]
+	for d := range active {
+		cfg.AppliedOverrides = append(cfg.AppliedOverrides, d)
+	}
+	if err := config.Save(path, cfg); err != nil {
+		fmt.Fprintln(os.Stderr, "save config:", err)
+		return 1
 	}
 	entries := hostEntries(cfg)
 	if err := m.SyncHosts(entries, cfg.SingleWordNames.Enabled); err != nil {

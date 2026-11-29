@@ -44,6 +44,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/records/{id}", s.deleteRecord)
 	s.mux.HandleFunc("POST /api/validate", s.validate)
 	s.mux.HandleFunc("GET /api/status", s.status)
+	s.mux.HandleFunc("GET /api/overrides", s.listOverrides)
+	s.mux.HandleFunc("POST /api/overrides", s.addOverride)
+	s.mux.HandleFunc("POST /api/overrides/{id}/extend", s.extendOverride)
+	s.mux.HandleFunc("DELETE /api/overrides/{id}", s.deleteOverride)
 
 	sub, _ := fs.Sub(staticFS, "static")
 	s.mux.Handle("GET /", http.FileServer(http.FS(sub)))

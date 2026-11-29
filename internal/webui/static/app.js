@@ -30,8 +30,11 @@ async function load() {
       const edit = document.createElement("button"); edit.textContent = "Edit";
       edit.onclick = async () => {
         const target = prompt("Target IP for " + r.name, r.target); if (!target) return;
+        const portStr = prompt("Port (optional) for " + r.name, r.port ? String(r.port) : "");
+        if (portStr === null) return;
+        const port = +portStr || undefined;
         await api("/api/records/" + encodeURIComponent(r.id), { method: "PUT",
-          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: r.name, target }) });
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: r.name, target, port }) });
         load();
       };
       const del = document.createElement("button"); del.textContent = "Delete";

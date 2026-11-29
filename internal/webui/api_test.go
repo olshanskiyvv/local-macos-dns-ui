@@ -101,3 +101,23 @@ func TestLocalIPEndpointReturnsIPv4(t *testing.T) {
 		t.Fatalf("body=%s", rr.Body)
 	}
 }
+
+func TestUpdateRecordKeepsPort(t *testing.T) {
+	s, p := newTestServer(t)
+	cfg := config.Default()
+	cfg.Records = []config.Record{{ID: "r1", Name: "myapp.internal", Target: "127.0.0.1", Port: 3000}}
+	if err := config.Save(p, cfg); err != nil {
+		t.Fatal(err)
+	}
+	rr := serve(s, "PUT", "/api/records/r1", `{"name":"myapp.internal","target":"127.0.0.1","port":3000}`, "application/json")
+	if rr.Code != 200 {
+		t.Fatalf("code=%d body=%s", rr.Code, rr.Body)
+	}
+	got, err := config.Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Records[0].Port != 3000 {
+		t.Fatalf("port lost: %+v", got.Records)
+	}
+}

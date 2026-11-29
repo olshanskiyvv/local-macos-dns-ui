@@ -112,14 +112,7 @@ func serve() error {
 	go func() { errCh <- dnsSrv.ListenAndServe() }()
 	go func() { errCh <- httpSrv.ListenAndServe() }()
 
-	proxySrv, _ := proxy.NewFromPath(path, 0)
-	go func() {
-		if err := proxySrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			fmt.Fprintln(os.Stderr, "proxy:", err)
-		}
-	}()
-
-	fmt.Printf("DNS on %s:%d, WebUI on http://%s, proxy on %s:%d\n", cfg.DNS.Listen, cfg.DNS.Port, addr, cfg.Proxy.Listen, cfg.Proxy.Port)
+	fmt.Printf("DNS on %s:%d, WebUI on http://%s\n", cfg.DNS.Listen, cfg.DNS.Port, addr)
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)

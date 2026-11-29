@@ -44,9 +44,9 @@ func TestLoadMissingFileReturnsDefaults(t *testing.T) {
 	}
 }
 
-func TestDefaultProxyPort8080(t *testing.T) {
+func TestDefaultProxyPort8081(t *testing.T) {
 	c := Default()
-	if c.Proxy.Port != 8080 || c.Proxy.Listen != "127.0.0.1" {
+	if c.Proxy.Port != 8081 || c.Proxy.Listen != "127.0.0.1" {
 		t.Fatalf("proxy=%v", c.Proxy)
 	}
 }

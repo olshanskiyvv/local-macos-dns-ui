@@ -73,9 +73,12 @@ and re-run `sudo ./bin/localdns install` to re-arm it.
 Add a record with a **port** (e.g. `myapp.internal` → `127.0.0.1:3000`). The
 reverse proxy routes by `Host` header:
 
+`serve` runs DNS + Web UI only; the proxy is separate. For local testing run the
+standalone proxy (default `127.0.0.1:8081`):
+
 ```bash
-# unprivileged dev proxy (default 127.0.0.1:8080)
-curl -H 'Host: myapp.internal' http://127.0.0.1:8080/
+./bin/localdns proxy
+curl -H 'Host: myapp.internal' http://127.0.0.1:8081/
 
 # production: bind 80 via the root proxy daemon installed by
 sudo ./bin/localdns install

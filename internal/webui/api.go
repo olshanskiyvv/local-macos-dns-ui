@@ -54,14 +54,34 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /", http.FileServer(http.FS(sub)))
 }
 
-func loopbackHost(h string) bool {
+func hostOnly(h string) string {
 	if host, _, err := net.SplitHostPort(h); err == nil {
 		h = host
 	}
-	h = strings.Trim(h, "[]")
-	switch strings.ToLower(h) {
+	return strings.Trim(strings.ToLower(h), "[]")
+}
+
+// allowedHost permits loopback, the WebUI's own name, and any name inside a
+// configured zone. Foreign hosts (DNS rebinding) and foreign origins are
+// still rejected.
+func (s *Server) allowedHost(h string) bool {
+	host := hostOnly(h)
+	switch host {
 	case "127.0.0.1", "localhost", "::1":
 		return true
+	}
+	c, err := config.Load(s.cfgPath)
+	if err != nil {
+		return false
+	}
+	if host != "" && host == strings.TrimSuffix(strings.ToLower(c.WebUI.Name), ".") {
+		return true
+	}
+	for _, z := range c.Zones {
+		zone := strings.ToLower(strings.TrimSuffix(z.TLD, "."))
+		if host == zone || strings.HasSuffix(host, "."+zone) {
+			return true
+		}
 	}
 	return false
 }
@@ -69,13 +89,13 @@ func loopbackHost(h string) bool {
 // guard rejects foreign Host/Origin and non-JSON writes (DNS rebinding / CSRF).
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !loopbackHost(r.Host) {
+		if !s.allowedHost(r.Host) {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" {
 			u, err := url.Parse(origin)
-			if err != nil || !loopbackHost(u.Host) {
+			if err != nil || !s.allowedHost(u.Host) {
 				http.Error(w, "forbidden origin", http.StatusForbidden)
 				return
 			}

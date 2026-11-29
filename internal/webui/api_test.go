@@ -121,3 +121,32 @@ func TestUpdateRecordKeepsPort(t *testing.T) {
 		t.Fatalf("port lost: %+v", got.Records)
 	}
 }
+
+func TestAllowsLocalZoneHost(t *testing.T) {
+	s, p := newTestServer(t)
+	cfg := config.Default()
+	cfg.Records = []config.Record{{ID: "1", Name: "dns.internal", Target: "127.0.0.1", Port: 8080}}
+	if err := config.Save(p, cfg); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/api/config", nil)
+	req.Host = "dns.internal"
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != 200 {
+		t.Fatalf("code=%d body=%s", rr.Code, rr.Body)
+	}
+}
+
+func TestAllowsLocalZoneOrigin(t *testing.T) {
+	s, _ := newTestServer(t)
+	req := httptest.NewRequest("POST", "/api/records", strings.NewReader(`{"name":"x.internal","target":"127.0.0.1"}`))
+	req.Host = "dns.internal"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://dns.internal")
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code == 403 {
+		t.Fatalf("origin rejected: %d", rr.Code)
+	}
+}

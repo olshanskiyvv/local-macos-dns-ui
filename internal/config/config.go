@@ -16,6 +16,7 @@ type Record struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Target string `json:"target"`
+	Port   int    `json:"port,omitempty"`
 }
 
 type Override struct {
@@ -42,6 +43,11 @@ type WebUIConfig struct {
 	Port   int    `json:"port"`
 }
 
+type ProxyConfig struct {
+	Listen string `json:"listen"`
+	Port   int    `json:"port"`
+}
+
 type Config struct {
 	Version         int             `json:"version"`
 	DefaultTLD      string          `json:"default_tld"`
@@ -49,6 +55,7 @@ type Config struct {
 	SingleWordNames SingleWordNames `json:"single_word_names"`
 	DNS             DNSConfig       `json:"dns"`
 	WebUI           WebUIConfig     `json:"webui"`
+	Proxy           ProxyConfig     `json:"proxy"`
 	Records         []Record        `json:"records"`
 	Overrides       []Override      `json:"overrides"`
 	AppliedOverrides []string       `json:"applied_overrides,omitempty"`
@@ -61,6 +68,7 @@ func Default() Config {
 		Zones:      []Zone{{TLD: "internal"}},
 		DNS:        DNSConfig{Listen: "127.0.0.1", Port: 5300},
 		WebUI:      WebUIConfig{Name: "local-dns-ui", Listen: "127.0.0.1", Port: 8080},
+		Proxy:      ProxyConfig{Listen: "127.0.0.1", Port: 8080},
 		Records:    []Record{},
 		Overrides:  []Override{},
 	}

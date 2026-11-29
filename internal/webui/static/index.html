@@ -23,11 +23,12 @@
   <div class="muted">LAN IP: <span id="lanip">…</span></div>
 
   <h2>Records</h2>
-  <table><thead><tr><th>Name</th><th>Target IP</th><th></th></tr></thead>
+  <table><thead><tr><th>Name</th><th>Target IP</th><th>Port</th><th></th></tr></thead>
     <tbody id="records"></tbody></table>
   <div class="row">
     <input id="r-name" placeholder="myapp.internal">
     <input id="r-target" placeholder="127.0.0.1" value="127.0.0.1">
+    <input id="r-port" type="number" min="1" max="65535" placeholder="port (optional)" style="width:9rem">
     <button id="r-add">Add record</button>
   </div>
 

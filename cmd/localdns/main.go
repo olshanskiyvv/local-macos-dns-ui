@@ -17,6 +17,7 @@ import (
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/config"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/dnsserver"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/launcher"
+	"github.com/olshanskiyvv/local-macos-dns-ui/internal/proxy"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/resolver"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/validate"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/webui"
@@ -28,6 +29,11 @@ func main() {
 		os.Exit(2)
 	}
 	switch os.Args[1] {
+	case "proxy":
+		if err := runProxy(); err != nil {
+			fmt.Fprintln(os.Stderr, "proxy:", err)
+			os.Exit(1)
+		}
 	case "serve":
 		if err := serve(); err != nil {
 			fmt.Fprintln(os.Stderr, "serve:", err)
@@ -46,7 +52,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: localdns <serve|install|uninstall|status>")
+	fmt.Fprintln(os.Stderr, "usage: localdns <serve|proxy|install|uninstall|status>")
 }
 
 func configPath() string {
@@ -78,7 +84,14 @@ func serve() error {
 	go func() { errCh <- dnsSrv.ListenAndServe() }()
 	go func() { errCh <- httpSrv.ListenAndServe() }()
 
-	fmt.Printf("DNS on %s:%d, WebUI on http://%s\n", cfg.DNS.Listen, cfg.DNS.Port, addr)
+	proxySrv := proxy.New(cfg)
+	go func() {
+		if err := proxySrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			fmt.Fprintln(os.Stderr, "proxy:", err)
+		}
+	}()
+
+	fmt.Printf("DNS on %s:%d, WebUI on http://%s, proxy on %s:%d\n", cfg.DNS.Listen, cfg.DNS.Port, addr, cfg.Proxy.Listen, cfg.Proxy.Port)
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
@@ -92,6 +105,15 @@ func serve() error {
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
 	return dnsSrv.Shutdown(ctx)
+}
+
+func runProxy() error {
+	cfg, err := config.Load(configPath())
+	if err != nil {
+		return err
+	}
+	fmt.Printf("proxy on %s:%d\n", cfg.Proxy.Listen, cfg.Proxy.Port)
+	return proxy.New(cfg).ListenAndServe()
 }
 
 func checkConfig(cfg config.Config) (issues []validate.Issue) {
@@ -182,6 +204,10 @@ func install() int {
 		fmt.Fprintln(os.Stderr, "flush cache:", err)
 		return 1
 	}
+	if p, err := writeProxyDaemon(); err == nil {
+		_ = exec.Command("launchctl", "bootstrap", "system", p).Run()
+		fmt.Printf("wrote proxy LaunchDaemon %s (port 80)\n", p)
+	}
 	if p, err := writePlist(); err == nil {
 		uid := os.Getenv("SUDO_UID")
 		if uid == "" {
@@ -225,6 +251,15 @@ func writePlist() (string, error) {
 	}
 	p := filepath.Join(dir, launcher.Label+".plist")
 	return p, os.WriteFile(p, launcher.Plist(bin, 8080), 0o644)
+}
+
+func writeProxyDaemon() (string, error) {
+	bin, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	p := filepath.Join("/Library/LaunchDaemons", launcher.ProxyLabel+".plist")
+	return p, os.WriteFile(p, launcher.ProxyPlist(bin), 0o644)
 }
 
 func uninstall() int {

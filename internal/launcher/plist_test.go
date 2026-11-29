@@ -14,3 +14,10 @@ func TestPlistHasLabelAndProgram(t *testing.T) {
 		t.Fatalf("program missing: %s", p)
 	}
 }
+
+func TestProxyPlistHasLabelAndProxyArg(t *testing.T) {
+	p := string(ProxyPlist("/usr/local/bin/localdns"))
+	if !strings.Contains(p, "com.olshanskiyvv.localdns.proxy") || !strings.Contains(p, "<string>proxy</string>") {
+		t.Fatalf("%s", p)
+	}
+}

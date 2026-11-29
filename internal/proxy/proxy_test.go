@@ -1,0 +1,82 @@
+package proxy
+
+import (
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+
+	"github.com/olshanskiyvv/local-macos-dns-ui/internal/config"
+)
+
+func backend(t *testing.T, body string) (string, int) {
+	t.Helper()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, body)
+	}))
+	t.Cleanup(ts.Close)
+	host, portStr, err := net.SplitHostPort(ts.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, _ := strconv.Atoi(portStr)
+	return host, port
+}
+
+func do(s *Server, host string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("GET", "http://"+host+"/", nil)
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	return rr
+}
+
+func TestRoutesByHost(t *testing.T) {
+	hostA, portA := backend(t, "A")
+	hostB, portB := backend(t, "B")
+	cfg := config.Default()
+	cfg.Records = []config.Record{
+		{Name: "myapp.internal", Target: hostA, Port: portA},
+		{Name: "api.internal", Target: hostB, Port: portB},
+	}
+	s := New(cfg)
+	if got := do(s, "myapp.internal"); got.Body.String() != "A" {
+		t.Fatalf("got %q", got.Body.String())
+	}
+	if got := do(s, "api.internal"); got.Body.String() != "B" {
+		t.Fatalf("got %q", got.Body.String())
+	}
+}
+
+func TestUnknownHostIs404(t *testing.T) {
+	s := New(config.Default())
+	if got := do(s, "unknown.internal"); got.Code != http.StatusNotFound {
+		t.Fatalf("code=%d", got.Code)
+	}
+}
+
+func TestHostWithPortMatches(t *testing.T) {
+	host, port := backend(t, "A")
+	cfg := config.Default()
+	cfg.Records = []config.Record{{Name: "myapp.internal", Target: host, Port: port}}
+	if got := do(New(cfg), "myapp.internal:8080"); got.Body.String() != "A" {
+		t.Fatalf("got %q", got.Body.String())
+	}
+}
+
+func TestBackendDownIs502(t *testing.T) {
+	cfg := config.Default()
+	cfg.Records = []config.Record{{Name: "down.internal", Target: "127.0.0.1", Port: 1}}
+	if got := do(New(cfg), "down.internal"); got.Code != http.StatusBadGateway {
+		t.Fatalf("code=%d", got.Code)
+	}
+}
+
+func TestRejectsNonLoopbackTarget(t *testing.T) {
+	cfg := config.Default()
+	cfg.Records = []config.Record{{Name: "lan.internal", Target: "192.168.1.50", Port: 3000}}
+	if got := do(New(cfg), "lan.internal"); got.Code != http.StatusBadRequest {
+		t.Fatalf("code=%d", got.Code)
+	}
+}

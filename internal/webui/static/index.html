@@ -2,49 +2,123 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Local DNS Manager</title>
-  <style>
-    :root { color-scheme: light dark; font-family: system-ui, -apple-system, sans-serif; }
-    body { max-width: 820px; margin: 2rem auto; padding: 0 1rem; }
-    h1 { font-size: 1.4rem; } h2 { font-size: 1.05rem; margin-top: 1.6rem; }
-    table { border-collapse: collapse; width: 100%; margin: .4rem 0 1rem; }
-    th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #8884; }
-    input, button, select { font: inherit; padding: .3rem .45rem; }
-    .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .4rem 0; }
-    .status { padding: .5rem .75rem; border-radius: 8px; background: #8881; }
-    .muted { opacity: .65; font-size: .9rem; }
-    .expired { opacity: .5; text-decoration: line-through; }
-  </style>
+  <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <h1>Local DNS Manager</h1>
-  <div id="status" class="status">…</div>
-  <div class="muted">LAN IP: <span id="lanip">…</span></div>
+  <div class="wrap">
+    <header class="app">
+      <div>
+        <h1 class="title">Local DNS Manager</h1>
+        <p class="subtitle" id="status-line">Loading…</p>
+      </div>
+      <span class="pill" id="status-pill">…</span>
+    </header>
 
-  <h2>Records</h2>
-  <table><thead><tr><th>Name</th><th>Target IP</th><th>Port</th><th></th></tr></thead>
-    <tbody id="records"></tbody></table>
-  <div class="row">
-    <input id="r-name" placeholder="myapp.internal">
-    <input id="r-target" placeholder="127.0.0.1" value="127.0.0.1">
-    <input id="r-port" type="number" min="1" max="65535" placeholder="port (optional)" style="width:9rem">
-    <button id="r-add">Add record</button>
+    <main>
+      <section class="row">
+        <article class="card">
+          <div class="card-head">
+            <h2>Records</h2>
+            <button type="button" class="btn btn-primary btn-sm" id="add-record">Add record</button>
+          </div>
+          <table>
+            <thead><tr><th scope="col">Name</th><th scope="col">Target</th><th scope="col">Port</th><th scope="col" class="actions-col">Actions</th></tr></thead>
+            <tbody id="records"></tbody>
+          </table>
+          <p class="empty" id="records-empty" hidden>No records yet — add one to route a name to a port.</p>
+        </article>
+      </section>
+
+      <section class="row">
+        <article class="card">
+          <div class="card-head">
+            <h2>Overrides</h2>
+            <button type="button" class="btn btn-primary btn-sm" id="add-override">Add override</button>
+          </div>
+          <p class="hint">Temporary local overrides of public domains (≤ 24h).</p>
+          <table>
+            <thead><tr><th scope="col">Domain</th><th scope="col">Target</th><th scope="col">Expires</th><th scope="col">State</th><th scope="col" class="actions-col">Actions</th></tr></thead>
+            <tbody id="overrides"></tbody>
+          </table>
+          <p class="empty" id="overrides-empty" hidden>No overrides.</p>
+        </article>
+      </section>
+
+      <section class="row two">
+        <article class="card">
+          <h2>Zones</h2>
+          <div id="zones" class="chips"></div>
+        </article>
+        <article class="card">
+          <h2>Network</h2>
+          <dl class="kv">
+            <dt>LAN IP</dt><dd id="lan-ip">—</dd>
+            <dt>DNS port</dt><dd id="dns-port">—</dd>
+            <dt>Web UI</dt><dd id="webui">—</dd>
+          </dl>
+        </article>
+      </section>
+    </main>
   </div>
 
-  <h2>Overrides <span class="muted">(public domains, temporary)</span></h2>
-  <table><thead><tr><th>Domain</th><th>Target</th><th>Expires</th><th></th></tr></thead>
-    <tbody id="overrides"></tbody></table>
-  <div class="row">
-    <input id="o-name" placeholder="example.com">
-    <input id="o-target" placeholder="127.0.0.1" value="127.0.0.1">
-    <input id="o-ttl" type="number" min="1" max="24" value="2" style="width:5rem"> h
-    <label><input id="o-risk" type="checkbox"> I accept the risk</label>
-    <button id="o-add">Add override</button>
-  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <h2>Zones</h2>
-  <div id="zones" class="muted"></div>
+  <dialog id="record-dialog" aria-labelledby="record-dialog-title">
+    <form method="dialog" id="record-form">
+      <h1 id="record-dialog-title">Add record</h1>
+      <input type="hidden" id="record-id">
+      <label>Name
+        <input id="record-name" name="name" placeholder="myapp.internal" required autofocus>
+      </label>
+      <label>Target IP
+        <input id="record-target" name="target" value="127.0.0.1" placeholder="127.0.0.1" required>
+      </label>
+      <label>Port (optional)
+        <input id="record-port" name="port" type="number" min="1" max="65535" placeholder="3000">
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="override-dialog" aria-labelledby="override-dialog-title">
+    <form method="dialog" id="override-form">
+      <h1 id="override-dialog-title">Add override</h1>
+      <input type="hidden" id="override-id">
+      <label>Domain
+        <input id="override-name" name="name" placeholder="example.com" required autofocus>
+      </label>
+      <label>Target IP
+        <input id="override-target" name="target" value="127.0.0.1" placeholder="127.0.0.1" required>
+      </label>
+      <label>TTL (hours, 1–24)
+        <input id="override-ttl" name="ttl_hours" type="number" min="1" max="24" value="2" required>
+      </label>
+      <label class="check">
+        <input id="override-risk" type="checkbox" required>
+        <span>I understand this overrides a public domain</span>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h1 id="confirm-title">Confirm</h1>
+      <p id="confirm-text" class="hint"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" data-close autofocus>Cancel</button>
+        <button type="submit" value="ok" class="btn btn-danger">Delete</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="/app.js"></script>
 </body>

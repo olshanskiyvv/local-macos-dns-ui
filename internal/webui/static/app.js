@@ -1,85 +1,217 @@
+const $ = (id) => document.getElementById(id);
+
 async function api(path, opts) {
   const r = await fetch(path, opts);
-  if (!r.ok) throw new Error(await r.text());
-  return r.status === 204 ? null : r.json();
+  if (r.ok) return r.status === 204 ? null : r.json();
+  const text = await r.text();
+  let msg = text || r.status + " " + r.statusText;
+  try {
+    const j = JSON.parse(text);
+    if (Array.isArray(j) && j[0] && j[0].message) msg = j[0].message;
+    else if (j && j.message) msg = j.message;
+  } catch (e) { /* keep raw text */ }
+  throw new Error(msg);
 }
-function cell(text) { const td = document.createElement("td"); td.textContent = text; return td; }
-function action(label, fn) {
-  const td = document.createElement("td");
-  const b = document.createElement("button");
-  b.textContent = label; b.onclick = fn; td.appendChild(b); return td;
-}
+
 function postJSON(path, body) {
   return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+function putJSON(path, body) {
+  return api(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+let toastTimer;
+function toast(msg, isErr) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.toggle("err", !!isErr);
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+}
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+function button(label, cls, onClick) {
+  const b = el("button", cls || "btn btn-sm");
+  b.type = "button";
+  b.textContent = label;
+  b.onclick = onClick;
+  return b;
+}
+
+function renderRecords(records) {
+  const tbody = $("records");
+  tbody.textContent = "";
+  const list = records || [];
+  $("records-empty").hidden = list.length > 0;
+  for (const r of list) {
+    const tr = el("tr");
+    tr.append(el("td", "mono", r.name), el("td", "mono", r.target), el("td", "mono", r.port ? String(r.port) : "—"));
+    const actions = el("td", "actions");
+    actions.append(
+      button("Edit", "btn btn-sm", () => openRecordDialog(r)),
+      button("Delete", "btn btn-sm btn-danger", () => deleteRecord(r))
+    );
+    tr.append(actions);
+    tbody.append(tr);
+  }
+}
+
+function fmtDate(iso) {
+  return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function renderOverrides(overrides) {
+  const tbody = $("overrides");
+  tbody.textContent = "";
+  const list = overrides || [];
+  $("overrides-empty").hidden = list.length > 0;
+  for (const o of list) {
+    const tr = el("tr");
+    tr.append(el("td", "mono", o.name), el("td", "mono", o.target), el("td", null, fmtDate(o.expires_at)));
+    const stateTd = el("td");
+    stateTd.append(el("span", "badge " + (o.state === "active" ? "active" : "expired"), o.state));
+    tr.append(stateTd);
+    const actions = el("td", "actions");
+    actions.append(
+      button("Extend", "btn btn-sm", () => openOverrideDialog(o)),
+      button("Delete", "btn btn-sm btn-danger", () => deleteOverride(o))
+    );
+    tr.append(actions);
+    tbody.append(tr);
+  }
+}
+
+function renderConfig(cfg) {
+  const zones = $("zones");
+  zones.textContent = "";
+  for (const z of cfg.zones || []) zones.append(el("span", "chip", "." + z.tld));
+  $("dns-port").textContent = String(cfg.dns.port);
+  $("webui").textContent = cfg.webui.listen + ":" + cfg.webui.port;
 }
 
 async function load() {
   try {
     const [status, cfg, lan] = await Promise.all([api("/api/status"), api("/api/config"), api("/api/local-ip")]);
-    document.getElementById("status").textContent =
-      `DNS port ${status.dns_port} · zones: ${status.zones.map(z => "." + z.tld).join(", ")}`;
-    document.getElementById("lanip").textContent = lan.ip || "—";
-    document.getElementById("zones").textContent = cfg.zones.map(z => z.tld).join(", ") || "—";
-
-    const rt = document.getElementById("records"); rt.textContent = "";
-    for (const r of cfg.records || []) {
-      const row = document.createElement("tr");
-      row.appendChild(cell(r.name)); row.appendChild(cell(r.target));
-      row.appendChild(cell(r.port ? String(r.port) : "—"));
-      const actions = document.createElement("td");
-      const edit = document.createElement("button"); edit.textContent = "Edit";
-      edit.onclick = async () => {
-        const target = prompt("Target IP for " + r.name, r.target); if (!target) return;
-        const portStr = prompt("Port (optional) for " + r.name, r.port ? String(r.port) : "");
-        if (portStr === null) return;
-        const port = +portStr || undefined;
-        await api("/api/records/" + encodeURIComponent(r.id), { method: "PUT",
-          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: r.name, target, port }) });
-        load();
-      };
-      const del = document.createElement("button"); del.textContent = "Delete";
-      del.onclick = async () => { await api("/api/records/" + encodeURIComponent(r.id), { method: "DELETE" }); load(); };
-      actions.append(edit, del); row.appendChild(actions); rt.appendChild(row);
-    }
-
-    const ot = document.getElementById("overrides"); ot.textContent = "";
-    for (const o of cfg.overrides || []) {
-      const row = document.createElement("tr");
-      if (o.state === "expired") row.className = "expired";
-      row.appendChild(cell(o.name)); row.appendChild(cell(o.target));
-      row.appendChild(cell(new Date(o.expires_at).toLocaleString()));
-      const actions = document.createElement("td");
-      const ext = document.createElement("button"); ext.textContent = "Extend";
-      ext.onclick = async () => {
-        const h = prompt("Extend for how many hours (1-24)?", "2"); if (!h) return;
-        if (!confirm("Acknowledge the risk of overriding a public domain?")) return;
-        await postJSON("/api/overrides/" + encodeURIComponent(o.id) + "/extend", { ttl_hours: +h, acknowledge_risk: true });
-        load();
-      };
-      const del = document.createElement("button"); del.textContent = "Delete";
-      del.onclick = async () => { await api("/api/overrides/" + encodeURIComponent(o.id), { method: "DELETE" }); load(); };
-      actions.append(ext, del); row.appendChild(actions); ot.appendChild(row);
-    }
-  } catch (e) { document.getElementById("status").textContent = "Error: " + e.message; }
+    $("status-line").textContent = "DNS :" + status.dns_port + " · Web UI " + cfg.webui.listen + ":" + cfg.webui.port;
+    $("status-pill").textContent = "Running";
+    $("status-pill").classList.remove("err");
+    $("lan-ip").textContent = lan.ip || "—";
+    renderConfig(cfg);
+    renderRecords(cfg.records);
+    renderOverrides(cfg.overrides);
+  } catch (e) {
+    $("status-line").textContent = "Error: " + e.message;
+    $("status-pill").textContent = "Error";
+    $("status-pill").classList.add("err");
+  }
 }
 
-document.getElementById("r-add").onclick = async () => {
-  const name = document.getElementById("r-name").value.trim();
-  const target = document.getElementById("r-target").value.trim() || "127.0.0.1";
-  if (!name) return;
-  const port = +document.getElementById("r-port").value || undefined;
-  try { await postJSON("/api/records", { name, target, port }); document.getElementById("r-name").value = ""; load(); }
-  catch (e) { alert(e.message); }
-};
+function openRecordDialog(record) {
+  $("record-dialog-title").textContent = record ? "Edit record" : "Add record";
+  $("record-id").value = record ? record.id : "";
+  $("record-name").value = record ? record.name : "";
+  $("record-target").value = record ? record.target : "127.0.0.1";
+  $("record-port").value = record && record.port ? String(record.port) : "";
+  $("record-dialog").showModal();
+  $("record-name").focus();
+}
 
-document.getElementById("o-add").onclick = async () => {
-  const name = document.getElementById("o-name").value.trim();
-  const target = document.getElementById("o-target").value.trim() || "127.0.0.1";
-  const ttl_hours = +document.getElementById("o-ttl").value;
-  const acknowledge_risk = document.getElementById("o-risk").checked;
-  if (!name) return;
-  try { await postJSON("/api/overrides", { name, target, ttl_hours, acknowledge_risk }); load(); }
-  catch (e) { alert(e.message); }
-};
+$("record-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = $("record-id").value;
+  const body = {
+    name: $("record-name").value.trim(),
+    target: $("record-target").value.trim(),
+    port: +$("record-port").value || undefined,
+  };
+  try {
+    if (id) await putJSON("/api/records/" + encodeURIComponent(id), body);
+    else await postJSON("/api/records", body);
+    $("record-dialog").close();
+    toast(id ? "Record updated" : "Record added");
+    load();
+  } catch (err) {
+    toast(err.message, true);
+  }
+});
+
+async function deleteRecord(r) {
+  if (!(await confirmDialog("Delete record “" + r.name + "”?"))) return;
+  try {
+    await api("/api/records/" + encodeURIComponent(r.id), { method: "DELETE" });
+    toast("Record deleted");
+    load();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function openOverrideDialog(override) {
+  const isExtend = !!override;
+  $("override-dialog-title").textContent = isExtend ? "Extend override" : "Add override";
+  $("override-id").value = override ? override.id : "";
+  $("override-name").value = override ? override.name : "";
+  $("override-target").value = override ? override.target : "127.0.0.1";
+  $("override-name").disabled = isExtend;
+  $("override-target").disabled = isExtend;
+  $("override-ttl").value = "2";
+  $("override-risk").checked = false;
+  $("override-dialog").showModal();
+  if (!isExtend) $("override-name").focus();
+}
+
+$("override-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = $("override-id").value;
+  const body = {
+    name: $("override-name").value.trim(),
+    target: $("override-target").value.trim(),
+    ttl_hours: +$("override-ttl").value,
+    acknowledge_risk: $("override-risk").checked,
+  };
+  try {
+    if (id) await postJSON("/api/overrides/" + encodeURIComponent(id) + "/extend", body);
+    else await postJSON("/api/overrides", body);
+    $("override-dialog").close();
+    toast(id ? "Override extended" : "Override added");
+    load();
+  } catch (err) {
+    toast(err.message, true);
+  }
+});
+
+async function deleteOverride(o) {
+  if (!(await confirmDialog("Delete override for “" + o.name + "”?"))) return;
+  try {
+    await api("/api/overrides/" + encodeURIComponent(o.id), { method: "DELETE" });
+    toast("Override deleted");
+    load();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function confirmDialog(text) {
+  return new Promise((resolve) => {
+    const d = $("confirm-dialog");
+    $("confirm-text").textContent = text;
+    d.returnValue = "";
+    d.showModal();
+    d.addEventListener("close", () => resolve(d.returnValue === "ok"), { once: true });
+  });
+}
+
+$("add-record").onclick = () => openRecordDialog(null);
+$("add-override").onclick = () => openOverrideDialog(null);
+
+for (const b of document.querySelectorAll("[data-close]")) {
+  b.addEventListener("click", () => b.closest("dialog").close());
+}
 
 load();

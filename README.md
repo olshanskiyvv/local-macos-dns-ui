@@ -324,3 +324,8 @@ sudo ./bin/localdns install          # одноразово: /etc/resolver/<zone
 
 Проверка: `dig @127.0.0.1 -p 5300 anything.internal A` → `127.0.0.1`.
 Подробности и нюансы среды (CGO, порты, кэши) — в [docs/RUNNING.md](docs/RUNNING.md).
+
+
+## UI
+
+![Local DNS Manager](docs/screenshots/ui.png)

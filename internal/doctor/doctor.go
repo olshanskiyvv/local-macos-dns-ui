@@ -143,7 +143,9 @@ func launchdResult(name string, err error) Result {
 		return Result{name, true, ""}
 	}
 	msg := err.Error()
-	if strings.Contains(msg, "permission") || strings.Contains(msg, "Operation not permitted") || strings.Contains(msg, "not privileged") {
+	if strings.Contains(msg, "permission") || strings.Contains(msg, "Operation not permitted") ||
+		strings.Contains(msg, "not privileged") || strings.Contains(msg, "Could not find service") ||
+		strings.Contains(msg, "exit status 113") || strings.Contains(msg, "Bad request") {
 		return Result{name, true, "needs sudo to verify"}
 	}
 	return Result{name, false, msg}

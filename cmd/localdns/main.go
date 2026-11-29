@@ -356,9 +356,11 @@ func install() int {
 		return 1
 	}
 	if p, err := writeProxyDaemon(bin, cfg.Proxy.TLS.Enabled); err == nil {
-		_ = exec.Command("launchctl", "bootout", "system/"+launcher.ProxyLabel).Run()
-		if out, err := exec.Command("launchctl", "bootstrap", "system", p).CombinedOutput(); err != nil {
-			fmt.Printf("could not bootstrap proxy daemon: %v\n  %s\n", err, strings.TrimSpace(string(out)))
+		if err := reloadDaemon(launcher.ProxyLabel, p); err != nil {
+			fmt.Printf("could not bootstrap proxy daemon: %v\n", err)
+			if st := daemonState(launcher.ProxyLabel); st != "" {
+				fmt.Printf("daemon state:\n%s\n", st)
+			}
 		} else {
 			fmt.Printf("proxy daemon loaded: %s\n", p)
 		}
@@ -425,6 +427,57 @@ func copyExecutable(src, dst string) error {
 		return err
 	}
 	return nil
+}
+
+// reloadDaemon (re)loads a system LaunchDaemon, retrying around the transient
+// "Bootstrap failed: 5: Input/output error" that launchd returns while a
+// previous instance is still being torn down.
+func reloadDaemon(label, plist string) error {
+	_ = exec.Command("launchctl", "bootout", "system/"+label).Run()
+	time.Sleep(600 * time.Millisecond)
+
+	// If a previous boot-out left the job registered, bootstrap returns EIO (5);
+	// restart it in place instead.
+	if err := exec.Command("launchctl", "print", "system/"+label).Run(); err == nil {
+		if _, kerr := exec.Command("launchctl", "kickstart", "-k", "system/"+label).CombinedOutput(); kerr == nil {
+			return nil
+		}
+	}
+
+	_ = exec.Command("launchctl", "enable", "system/"+label).Run()
+	var lastOut []byte
+	var lastErr error
+	for attempt := 0; attempt < 4; attempt++ {
+		out, err := exec.Command("launchctl", "bootstrap", "system", plist).CombinedOutput()
+		if err == nil {
+			return nil
+		}
+		lastOut, lastErr = out, err
+		time.Sleep(700 * time.Millisecond)
+	}
+	if _, err := exec.Command("launchctl", "load", "-w", plist).CombinedOutput(); err == nil {
+		return nil
+	}
+	return fmt.Errorf("%v: %s", lastErr, strings.TrimSpace(string(lastOut)))
+}
+
+func daemonState(label string) string {
+	out, err := exec.Command("launchctl", "print", "system/"+label).CombinedOutput()
+	if err != nil {
+		return strings.TrimSpace(string(out))
+	}
+	lines := strings.Split(string(out), "\n")
+	var keep []string
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "state =") || strings.HasPrefix(t, "pid =") || strings.HasPrefix(t, "runs =") || strings.HasPrefix(t, "last exit") || strings.HasPrefix(t, "path =") {
+			keep = append(keep, t)
+		}
+		if len(keep) >= 6 {
+			break
+		}
+	}
+	return strings.Join(keep, "\n")
 }
 
 func installBinary() (string, error) {

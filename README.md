@@ -311,3 +311,16 @@ TLS-сертификатов для `*.localdns` (свой локальный CA
 - [ ] Стек WebUI и способ запуска (launchd агент?).
 - [ ] Как именно выглядит порт-маппинг и TLS для `*.localdns` (следующая итерация).
 - [ ] Роутер: отдельное исследование, вне текущего объёма.
+
+---
+
+## Как запустить
+
+```bash
+make build        # bin/localdns
+./bin/localdns serve                 # DNS :5300 + WebUI :8080
+sudo ./bin/localdns install          # одноразово: /etc/resolver/<zone> + flush
+```
+
+Проверка: `dig @127.0.0.1 -p 5300 anything.internal A` → `127.0.0.1`.
+Подробности и нюансы среды (CGO, порты, кэши) — в [docs/RUNNING.md](docs/RUNNING.md).

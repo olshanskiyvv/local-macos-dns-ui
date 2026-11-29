@@ -57,6 +57,13 @@
           <div id="zones" class="chips"></div>
         </article>
         <article class="card">
+          <h2>Settings</h2>
+          <label class="check"><input type="checkbox" id="tls-enabled"> Enable HTTPS (local CA)</label>
+          <label class="check"><input type="checkbox" id="tls-redirect"> Redirect HTTP → HTTPS when enabled</label>
+          <p class="hint">Save, then run <code>sudo ./bin/localdns install</code> to apply.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="save-settings">Save settings</button>
+        </article>
+        <article class="card">
           <h2>Network</h2>
           <dl class="kv">
             <dt>LAN IP</dt><dd id="lan-ip">—</dd>

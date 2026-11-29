@@ -1,4 +1,5 @@
 const $ = (id) => document.getElementById(id);
+const state = { cfg: null };
 
 async function api(path, opts) {
   const r = await fetch(path, opts);
@@ -101,6 +102,29 @@ function renderOverrides(overrides) {
   }
 }
 
+function renderSettings(cfg) {
+  const tls = cfg.proxy && cfg.proxy.tls ? cfg.proxy.tls : {};
+  $("tls-enabled").checked = !!tls.enabled;
+  $("tls-redirect").checked = !!tls.redirect;
+  $("tls-redirect").disabled = !tls.enabled;
+}
+
+async function saveSettings() {
+  if (!state.cfg) return;
+  const cfg = JSON.parse(JSON.stringify(state.cfg));
+  cfg.proxy = cfg.proxy || {};
+  cfg.proxy.tls = cfg.proxy.tls || {};
+  cfg.proxy.tls.enabled = $("tls-enabled").checked;
+  cfg.proxy.tls.redirect = $("tls-redirect").checked;
+  try {
+    await putJSON("/api/config", cfg);
+    toast("Settings saved — run `sudo ./bin/localdns install` to apply");
+    load();
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
 function renderConfig(cfg) {
   const zones = $("zones");
   zones.textContent = "";
@@ -116,7 +140,9 @@ async function load() {
     $("status-pill").textContent = "Running";
     $("status-pill").classList.remove("err");
     $("lan-ip").textContent = lan.ip || "—";
+    state.cfg = cfg;
     renderConfig(cfg);
+    renderSettings(cfg);
     renderRecords(cfg.records);
     renderOverrides(cfg.overrides);
   } catch (e) {
@@ -237,6 +263,11 @@ function confirmDialog(text) {
   });
 }
 
+$("tls-enabled").addEventListener("change", () => {
+  $("tls-redirect").disabled = !$("tls-enabled").checked;
+  if (!$("tls-enabled").checked) $("tls-redirect").checked = false;
+});
+$("save-settings").onclick = saveSettings;
 $("add-record").onclick = () => openRecordDialog(null);
 $("add-override").onclick = () => openOverrideDialog(null);
 

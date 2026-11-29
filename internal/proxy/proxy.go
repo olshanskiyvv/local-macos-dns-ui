@@ -74,10 +74,30 @@ func (s *Server) ServeTLS(ln net.Listener, cfg *tls.Config) error {
 	return (&http.Server{Handler: s.Handler()}).Serve(tls.NewListener(ln, cfg))
 }
 
+// HTTPHandler redirects to HTTPS when both TLS and redirect are enabled.
+func (s *Server) HTTPHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cfg := s.current()
+		if cfg.Proxy.TLS.Enabled && cfg.Proxy.TLS.Redirect {
+			host := r.Host
+			if h, _, err := net.SplitHostPort(host); err == nil {
+				host = h
+			}
+			target := "https://" + host
+			if cfg.Proxy.TLS.Port != 0 && cfg.Proxy.TLS.Port != 443 {
+				target = "https://" + net.JoinHostPort(host, strconv.Itoa(cfg.Proxy.TLS.Port))
+			}
+			http.Redirect(w, r, target+r.URL.RequestURI(), http.StatusPermanentRedirect)
+			return
+		}
+		s.serve(w, r)
+	})
+}
+
 func (s *Server) ListenAndServe() error {
 	cfg := s.current()
 	addr := net.JoinHostPort(cfg.Proxy.Listen, strconv.Itoa(cfg.Proxy.Port))
-	return (&http.Server{Addr: addr, Handler: s.Handler()}).ListenAndServe()
+	return (&http.Server{Addr: addr, Handler: s.HTTPHandler()}).ListenAndServe()
 }
 
 func normalizeHost(h string) string {

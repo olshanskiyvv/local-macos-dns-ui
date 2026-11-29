@@ -16,7 +16,7 @@ func TestPlistHasLabelAndProgram(t *testing.T) {
 }
 
 func TestProxyPlistHasLabelAndProxyArg(t *testing.T) {
-	p := string(ProxyPlist("/usr/local/bin/localdns", "/tmp/config.json"))
+	p := string(ProxyPlist("/usr/local/bin/localdns", "/tmp/config.json", true))
 	if !strings.Contains(p, "ru.olshanskiyvv.localdns.proxy") || !strings.Contains(p, "<string>proxy</string>") || !strings.Contains(p, "<string>--port</string>") || !strings.Contains(p, "<string>--tls</string>") {
 		t.Fatalf("%s", p)
 	}

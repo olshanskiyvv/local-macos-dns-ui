@@ -291,6 +291,11 @@ func install() int {
 	}
 
 	removeLegacy()
+	bin, err := installBinary()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "install binary:", err)
+		return 1
+	}
 	if err := certs.Ensure(certsDir(), certNames(cfg)); err != nil {
 		fmt.Fprintln(os.Stderr, "certificates:", err)
 		return 1
@@ -345,12 +350,15 @@ func install() int {
 		fmt.Fprintln(os.Stderr, "flush cache:", err)
 		return 1
 	}
-	if p, err := writeProxyDaemon(); err == nil {
+	if p, err := writeProxyDaemon(bin, cfg.Proxy.TLS.Enabled); err == nil {
 		_ = exec.Command("launchctl", "bootout", "system/"+launcher.ProxyLabel).Run()
-		_ = exec.Command("launchctl", "bootstrap", "system", p).Run()
-		fmt.Printf("wrote proxy LaunchDaemon %s (port 80)\n", p)
+		if out, err := exec.Command("launchctl", "bootstrap", "system", p).CombinedOutput(); err != nil {
+			fmt.Printf("could not bootstrap proxy daemon: %v\n  %s\n", err, strings.TrimSpace(string(out)))
+		} else {
+			fmt.Printf("proxy daemon loaded: %s\n", p)
+		}
 	}
-	if p, err := writePlist(); err == nil {
+	if p, err := writePlist(bin); err == nil {
 		chownToUser(p)
 		uid := os.Getenv("SUDO_UID")
 		if uid == "" {
@@ -384,26 +392,40 @@ func userHome() string {
 	return home
 }
 
-func writePlist() (string, error) {
-	dir := filepath.Join(userHome(), "Library", "LaunchAgents")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+func installBinary() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
 		return "", err
 	}
-	bin, err := os.Executable()
+	const dst = "/usr/local/bin/localdns"
+	if exe == dst {
+		return dst, nil
+	}
+	data, err := os.ReadFile(exe)
 	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(dst, data, 0o755); err != nil {
+		return "", err
+	}
+	return dst, nil
+}
+
+func writePlist(bin string) (string, error) {
+	dir := filepath.Join(userHome(), "Library", "LaunchAgents")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
 	p := filepath.Join(dir, launcher.Label+".plist")
 	return p, os.WriteFile(p, launcher.Plist(bin, 8080), 0o644)
 }
 
-func writeProxyDaemon() (string, error) {
-	bin, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
+func writeProxyDaemon(bin string, tls bool) (string, error) {
 	p := filepath.Join("/Library/LaunchDaemons", launcher.ProxyLabel+".plist")
-	return p, os.WriteFile(p, launcher.ProxyPlist(bin, configPath()), 0o644)
+	return p, os.WriteFile(p, launcher.ProxyPlist(bin, configPath(), tls), 0o644)
 }
 
 func uninstall() int {

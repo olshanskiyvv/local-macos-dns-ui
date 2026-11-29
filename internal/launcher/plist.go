@@ -42,8 +42,15 @@ func Plist(binPath string, webPort int) []byte {
 `, Label, binPath, webPort))
 }
 
+func tlsArg(tls bool) string {
+	if tls {
+		return "\n    <string>--tls</string>"
+	}
+	return ""
+}
+
 // ProxyPlist renders a root LaunchDaemon running `localdns proxy` on port 80.
-func ProxyPlist(binPath, configPath string) []byte {
+func ProxyPlist(binPath, configPath string, tls bool) []byte {
 	return []byte(fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -55,8 +62,7 @@ func ProxyPlist(binPath, configPath string) []byte {
     <string>%s</string>
     <string>proxy</string>
     <string>--port</string>
-    <string>80</string>
-    <string>--tls</string>
+    <string>80</string>%s
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -71,5 +77,5 @@ func ProxyPlist(binPath, configPath string) []byte {
   <string>/tmp/localdns-proxy.err</string>
 </dict>
 </plist>
-`, ProxyLabel, binPath, configPath))
+`, ProxyLabel, binPath, configPath, tlsArg(tls)))
 }

@@ -158,3 +158,33 @@ func TestTLSServesRecordWithLocalCA(t *testing.T) {
 		t.Fatalf("body=%q", body)
 	}
 }
+
+func TestHTTPRedirectsWhenTLSEnabledAndRedirect(t *testing.T) {
+	cfg := config.Default()
+	cfg.Proxy.TLS.Enabled = true
+	cfg.Proxy.TLS.Redirect = true
+	s := New(cfg)
+	req := httptest.NewRequest("GET", "http://myapp.internal/path?q=1", nil)
+	req.Host = "myapp.internal"
+	rr := httptest.NewRecorder()
+	s.HTTPHandler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusPermanentRedirect {
+		t.Fatalf("code=%d", rr.Code)
+	}
+	if loc := rr.Header().Get("Location"); loc != "https://myapp.internal/path?q=1" {
+		t.Fatalf("location=%q", loc)
+	}
+}
+
+func TestNoRedirectWhenDisabled(t *testing.T) {
+	cfg := config.Default()
+	cfg.Records = []config.Record{{Name: "down.internal", Target: "127.0.0.1", Port: 1}}
+	s := New(cfg)
+	req := httptest.NewRequest("GET", "http://down.internal/", nil)
+	req.Host = "down.internal"
+	rr := httptest.NewRecorder()
+	s.HTTPHandler().ServeHTTP(rr, req)
+	if rr.Code == http.StatusPermanentRedirect {
+		t.Fatal("unexpected redirect with TLS disabled")
+	}
+}

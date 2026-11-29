@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/miekg/dns"
 
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/config"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/dnsserver"
@@ -122,6 +125,22 @@ func serve() error {
 	return dnsSrv.Shutdown(ctx)
 }
 
+// ourDNSUp reports whether our own DNS server already answers on cfg.DNS.Port.
+func ourDNSUp(cfg config.Config) bool {
+	zone := cfg.DefaultTLD
+	if zone == "" && len(cfg.Zones) > 0 {
+		zone = cfg.Zones[0].TLD
+	}
+	if zone == "" {
+		return false
+	}
+	c := &dns.Client{Net: "udp", Timeout: 400 * time.Millisecond}
+	m := new(dns.Msg)
+	m.SetQuestion("localdns-probe."+zone+".", dns.TypeA)
+	resp, _, err := c.Exchange(m, net.JoinHostPort(cfg.DNS.Listen, strconv.Itoa(cfg.DNS.Port)))
+	return err == nil && resp != nil && len(resp.Answer) > 0
+}
+
 func runProxy(port int) error {
 	s, err := proxy.NewFromPath(configPath(), port)
 	if err != nil {
@@ -136,7 +155,9 @@ func checkConfig(cfg config.Config) (issues []validate.Issue) {
 	checker.Nameserver = cfg.DNS.Listen
 	checker.ExpectedPort = cfg.DNS.Port
 	issues = validate.CheckConfig(cfg)
-	issues = append(issues, checker.CheckPort(cfg.DNS.Port)...)
+	if portIssues := checker.CheckPort(cfg.DNS.Port); len(portIssues) > 0 && !ourDNSUp(cfg) {
+		issues = append(issues, portIssues...)
+	}
 	for _, z := range cfg.Zones {
 		issues = append(issues, checker.CheckZoneResolver(z.TLD)...)
 	}
@@ -229,7 +250,7 @@ func install() int {
 		if uid == "" {
 			uid = fmt.Sprintf("%d", os.Getuid())
 		}
-		_ = exec.Command("launchctl", "bootout", "gui/"+uid+"/"+launcher.Label).Run()
+		_ = exec.Command("launchctl", "asuser", uid, "launchctl", "bootout", "gui/"+uid+"/"+launcher.Label).Run()
 		_ = exec.Command("launchctl", "asuser", uid, "launchctl", "bootstrap", "gui/"+uid, p).Run()
 		fmt.Printf("wrote LaunchAgent %s\n  enable with: launchctl bootstrap gui/$(id -u) %s\n", p, p)
 	}

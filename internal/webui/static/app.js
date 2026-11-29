@@ -249,6 +249,9 @@ $("record-form").addEventListener("submit", async (e) => {
     else await postJSON("/api/records", body);
     $("record-dialog").close();
     toast(id ? "Record updated" : "Record added");
+    if (body.name && body.name.indexOf(".") === -1) {
+      toast("Single-word name saved — click Apply to write /etc/hosts", false);
+    }
     load();
   } catch (err) {
     markInvalid($("record-form"), err.issues);

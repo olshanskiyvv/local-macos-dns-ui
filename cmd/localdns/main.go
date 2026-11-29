@@ -164,7 +164,7 @@ func certNames(cfg config.Config) []string {
 	var out []string
 	add := func(n string) {
 		n = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n)), ".")
-		if n == "" || !strings.Contains(n, ".") || seen[n] {
+		if n == "" || seen[n] {
 			return
 		}
 		seen[n] = true

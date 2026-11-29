@@ -77,3 +77,15 @@ func TestCopyExecutableReplacesAtomically(t *testing.T) {
 		t.Fatalf("mode=%v", st.Mode())
 	}
 }
+
+func TestHostEntriesIncludesSingleWord(t *testing.T) {
+	cfg := config.Default()
+	cfg.Records = []config.Record{
+		{Name: "local-dns-ui", Target: "127.0.0.1"},
+		{Name: "myapp.internal", Target: "127.0.0.1"},
+	}
+	got := hostEntries(cfg)
+	if len(got) != 1 || got[0].Name != "local-dns-ui" {
+		t.Fatalf("got %+v", got)
+	}
+}

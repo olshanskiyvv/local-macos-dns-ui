@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local DNS Manager</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, -apple-system, sans-serif; }
+    body { max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
+    h1 { font-size: 1.4rem; }
+    table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; }
+    th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid #8884; }
+    input, button { font: inherit; padding: .35rem .5rem; }
+    .row { display: flex; gap: .5rem; flex-wrap: wrap; margin: .5rem 0; }
+    .status { padding: .5rem .75rem; border-radius: 8px; background: #8881; }
+    .muted { opacity: .65; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <h1 id="title">Local DNS Manager</h1>
+  <div id="status" class="status">…</div>
+
+  <h2 id="records-head">Records</h2>
+  <table>
+    <thead><tr><th>Name</th><th>Target IP</th><th></th></tr></thead>
+    <tbody id="records"></tbody>
+  </table>
+  <div class="row">
+    <input id="name" placeholder="myapp.internal">
+    <input id="target" placeholder="127.0.0.1" value="127.0.0.1">
+    <button id="add">Add record</button>
+  </div>
+
+  <h2>Zones</h2>
+  <div id="zones" class="muted"></div>
+
+  <h2>Overrides</h2>
+  <div id="overrides" class="muted"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

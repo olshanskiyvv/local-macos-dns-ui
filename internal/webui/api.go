@@ -2,8 +2,10 @@
 package webui
 
 import (
+	"embed"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"sync"
 	"time"
@@ -11,6 +13,9 @@ import (
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/config"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/validate"
 )
+
+//go:embed static
+var staticFS embed.FS
 
 type Server struct {
 	mu      sync.Mutex
@@ -35,6 +40,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/records/{id}", s.deleteRecord)
 	s.mux.HandleFunc("POST /api/validate", s.validate)
 	s.mux.HandleFunc("GET /api/status", s.status)
+
+	sub, _ := fs.Sub(staticFS, "static")
+	s.mux.Handle("GET /", http.FileServer(http.FS(sub)))
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

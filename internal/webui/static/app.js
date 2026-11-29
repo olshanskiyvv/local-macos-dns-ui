@@ -5,12 +5,17 @@ async function api(path, opts) {
   if (r.ok) return r.status === 204 ? null : r.json();
   const text = await r.text();
   let msg = text || r.status + " " + r.statusText;
+  let issues;
   try {
     const j = JSON.parse(text);
-    if (Array.isArray(j) && j[0] && j[0].message) msg = j[0].message;
-    else if (j && j.message) msg = j.message;
+    if (Array.isArray(j)) {
+      issues = j;
+      if (j[0] && j[0].message) msg = j[0].message;
+    } else if (j && j.message) {
+      msg = j.message;
+    }
   } catch (e) { /* keep raw text */ }
-  throw new Error(msg);
+  throw Object.assign(new Error(msg), { issues });
 }
 
 function postJSON(path, body) {
@@ -36,7 +41,17 @@ function el(tag, cls, text) {
   if (text != null) n.textContent = text;
   return n;
 }
-function button(label, cls, onClick) {
+function cell(label, text, cls) {
+  const td = el("td", cls || null, text);
+  if (label) td.dataset.label = label;
+  return td;
+}
+function rowHeader(text) {
+  const th = el("th", "mono", text);
+  th.scope = "row";
+  return th;
+}
+function actionButton(label, cls, onClick) {
   const b = el("button", cls || "btn btn-sm");
   b.type = "button";
   b.textContent = label;
@@ -51,11 +66,11 @@ function renderRecords(records) {
   $("records-empty").hidden = list.length > 0;
   for (const r of list) {
     const tr = el("tr");
-    tr.append(el("td", "mono", r.name), el("td", "mono", r.target), el("td", "mono", r.port ? String(r.port) : "—"));
+    tr.append(rowHeader(r.name), cell("Target", r.target, "mono"), cell("Port", r.port ? String(r.port) : "—", "mono"));
     const actions = el("td", "actions");
     actions.append(
-      button("Edit", "btn btn-sm", () => openRecordDialog(r)),
-      button("Delete", "btn btn-sm btn-danger", () => deleteRecord(r))
+      actionButton("Edit", "btn btn-sm", () => openRecordDialog(r)),
+      actionButton("Delete", "btn btn-sm btn-danger", () => deleteRecord(r))
     );
     tr.append(actions);
     tbody.append(tr);
@@ -73,16 +88,15 @@ function renderOverrides(overrides) {
   $("overrides-empty").hidden = list.length > 0;
   for (const o of list) {
     const tr = el("tr");
-    tr.append(el("td", "mono", o.name), el("td", "mono", o.target), el("td", null, fmtDate(o.expires_at)));
     const stateTd = el("td");
+    stateTd.dataset.label = "State";
     stateTd.append(el("span", "badge " + (o.state === "active" ? "active" : "expired"), o.state));
-    tr.append(stateTd);
     const actions = el("td", "actions");
     actions.append(
-      button("Extend", "btn btn-sm", () => openOverrideDialog(o)),
-      button("Delete", "btn btn-sm btn-danger", () => deleteOverride(o))
+      actionButton("Extend", "btn btn-sm", () => openOverrideDialog(o)),
+      actionButton("Delete", "btn btn-sm btn-danger", () => deleteOverride(o))
     );
-    tr.append(actions);
+    tr.append(rowHeader(o.name), cell("Target", o.target, "mono"), cell("Expires", fmtDate(o.expires_at)), stateTd, actions);
     tbody.append(tr);
   }
 }
@@ -112,6 +126,20 @@ async function load() {
   }
 }
 
+function markInvalid(form, issues) {
+  for (const input of form.querySelectorAll("input")) input.removeAttribute("aria-invalid");
+  if (!issues) return;
+  let first = null;
+  for (const issue of issues) {
+    const field = String(issue.field || "").split(".").pop();
+    const input = form.querySelector('[name="' + field + '"]');
+    if (!input) continue;
+    input.setAttribute("aria-invalid", "true");
+    if (!first) first = input;
+  }
+  if (first) first.focus();
+}
+
 function openRecordDialog(record) {
   $("record-dialog-title").textContent = record ? "Edit record" : "Add record";
   $("record-id").value = record ? record.id : "";
@@ -137,6 +165,7 @@ $("record-form").addEventListener("submit", async (e) => {
     toast(id ? "Record updated" : "Record added");
     load();
   } catch (err) {
+    markInvalid($("record-form"), err.issues);
     toast(err.message, true);
   }
 });
@@ -182,6 +211,7 @@ $("override-form").addEventListener("submit", async (e) => {
     toast(id ? "Override extended" : "Override added");
     load();
   } catch (err) {
+    markInvalid($("override-form"), err.issues);
     toast(err.message, true);
   }
 });
@@ -212,6 +242,11 @@ $("add-override").onclick = () => openOverrideDialog(null);
 
 for (const b of document.querySelectorAll("[data-close]")) {
   b.addEventListener("click", () => b.closest("dialog").close());
+}
+for (const form of document.querySelectorAll("form")) {
+  form.addEventListener("input", (e) => {
+    if (e.target && e.target.removeAttribute) e.target.removeAttribute("aria-invalid");
+  });
 }
 
 load();

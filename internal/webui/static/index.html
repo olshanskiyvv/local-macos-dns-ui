@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
   <title>Local DNS Manager</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -20,13 +21,15 @@
       <section class="row">
         <article class="card">
           <div class="card-head">
-            <h2>Records</h2>
+            <h2 id="records-heading">Records</h2>
             <button type="button" class="btn btn-primary btn-sm" id="add-record">Add record</button>
           </div>
-          <table>
-            <thead><tr><th scope="col">Name</th><th scope="col">Target</th><th scope="col">Port</th><th scope="col" class="actions-col">Actions</th></tr></thead>
-            <tbody id="records"></tbody>
-          </table>
+          <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="records-heading">
+            <table>
+              <thead><tr><th scope="col">Name</th><th scope="col">Target</th><th scope="col">Port</th><th scope="col" class="actions-col">Actions</th></tr></thead>
+              <tbody id="records"></tbody>
+            </table>
+          </div>
           <p class="empty" id="records-empty" hidden>No records yet — add one to route a name to a port.</p>
         </article>
       </section>
@@ -34,14 +37,16 @@
       <section class="row">
         <article class="card">
           <div class="card-head">
-            <h2>Overrides</h2>
+            <h2 id="overrides-heading">Overrides</h2>
             <button type="button" class="btn btn-primary btn-sm" id="add-override">Add override</button>
           </div>
           <p class="hint">Temporary local overrides of public domains (≤ 24h).</p>
-          <table>
-            <thead><tr><th scope="col">Domain</th><th scope="col">Target</th><th scope="col">Expires</th><th scope="col">State</th><th scope="col" class="actions-col">Actions</th></tr></thead>
-            <tbody id="overrides"></tbody>
-          </table>
+          <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="overrides-heading">
+            <table>
+              <thead><tr><th scope="col">Domain</th><th scope="col">Target</th><th scope="col">Expires</th><th scope="col">State</th><th scope="col" class="actions-col">Actions</th></tr></thead>
+              <tbody id="overrides"></tbody>
+            </table>
+          </div>
           <p class="empty" id="overrides-empty" hidden>No overrides.</p>
         </article>
       </section>
@@ -66,51 +71,57 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <dialog id="record-dialog" aria-labelledby="record-dialog-title">
-    <form method="dialog" id="record-form">
+    <form method="dialog" id="record-form" aria-labelledby="record-dialog-title">
       <h1 id="record-dialog-title">Add record</h1>
       <input type="hidden" id="record-id">
-      <label>Name
-        <input id="record-name" name="name" placeholder="myapp.internal" required autofocus>
-      </label>
-      <label>Target IP
-        <input id="record-target" name="target" value="127.0.0.1" placeholder="127.0.0.1" required>
-      </label>
-      <label>Port (optional)
-        <input id="record-port" name="port" type="number" min="1" max="65535" placeholder="3000">
-      </label>
+      <div class="field">
+        <label for="record-name">Name</label>
+        <input id="record-name" name="name" placeholder="myapp.internal" required autofocus autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="record-target">Target IP</label>
+        <input id="record-target" name="target" value="127.0.0.1" placeholder="127.0.0.1" required inputmode="decimal" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="record-port">Port <span class="optional">(optional)</span></label>
+        <input id="record-port" name="port" type="number" min="1" max="65535" placeholder="3000" inputmode="numeric">
+      </div>
       <div class="dialog-actions">
         <button type="button" class="btn" data-close>Cancel</button>
-        <button type="submit" class="btn btn-primary">Save</button>
+        <button type="submit" class="btn btn-primary">Save record</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="override-dialog" aria-labelledby="override-dialog-title">
-    <form method="dialog" id="override-form">
+    <form method="dialog" id="override-form" aria-labelledby="override-dialog-title">
       <h1 id="override-dialog-title">Add override</h1>
       <input type="hidden" id="override-id">
-      <label>Domain
-        <input id="override-name" name="name" placeholder="example.com" required autofocus>
-      </label>
-      <label>Target IP
-        <input id="override-target" name="target" value="127.0.0.1" placeholder="127.0.0.1" required>
-      </label>
-      <label>TTL (hours, 1–24)
-        <input id="override-ttl" name="ttl_hours" type="number" min="1" max="24" value="2" required>
-      </label>
+      <div class="field">
+        <label for="override-name">Domain</label>
+        <input id="override-name" name="name" placeholder="example.com" required autofocus autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="override-target">Target IP</label>
+        <input id="override-target" name="target" value="127.0.0.1" placeholder="127.0.0.1" required inputmode="decimal" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="override-ttl">TTL (hours, 1–24)</label>
+        <input id="override-ttl" name="ttl_hours" type="number" min="1" max="24" value="2" required inputmode="numeric">
+      </div>
       <label class="check">
         <input id="override-risk" type="checkbox" required>
         <span>I understand this overrides a public domain</span>
       </label>
       <div class="dialog-actions">
         <button type="button" class="btn" data-close>Cancel</button>
-        <button type="submit" class="btn btn-primary">Save</button>
+        <button type="submit" class="btn btn-primary">Save override</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="confirm-dialog" aria-labelledby="confirm-title">
-    <form method="dialog">
+    <form method="dialog" aria-labelledby="confirm-title">
       <h1 id="confirm-title">Confirm</h1>
       <p id="confirm-text" class="hint"></p>
       <div class="dialog-actions">

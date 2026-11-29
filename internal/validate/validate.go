@@ -84,6 +84,9 @@ func CheckConfig(cfg config.Config) []Issue {
 	if cfg.DNS.Port < 1 || cfg.DNS.Port > 65535 {
 		out = append(out, Issue{Field: "dns.port", Message: fmt.Sprintf("DNS port %d is out of range 1..65535; change the DNS server port", cfg.DNS.Port), Severity: SeverityBlock})
 	}
+	for _, r := range cfg.Records {
+		out = append(out, recordZoneIssue(cfg, r.Name)...)
+	}
 	limit := time.Now().Add(24 * time.Hour)
 	for _, o := range cfg.Overrides {
 		if o.ExpiresAt.After(limit) {
@@ -219,6 +222,30 @@ func (c *Checker) CheckSingleWord(name string) []Issue {
 	return c.CheckNameInHosts(name)
 }
 
+// recordZoneIssue blocks names outside every configured zone; such names need
+// an Override, not a regular record.
+func recordZoneIssue(cfg config.Config, name string) []Issue {
+	normName := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
+	if !strings.Contains(normName, ".") {
+		return nil
+	}
+	for _, z := range cfg.Zones {
+		zone := norm(z.TLD)
+		if normName == zone || strings.HasSuffix(normName, "."+zone) {
+			return nil
+		}
+	}
+	hint := norm(cfg.DefaultTLD)
+	if hint == "" && len(cfg.Zones) > 0 {
+		hint = norm(cfg.Zones[0].TLD)
+	}
+	return []Issue{{
+		Field:    "name",
+		Message:  fmt.Sprintf("record %q is outside your zones; use a .%s name, or add it via Overrides for a public domain", name, hint),
+		Severity: SeverityBlock,
+	}}
+}
+
 // CheckRecord validates a record before it is written.
 func CheckRecord(cfg config.Config, rec config.Record) []Issue {
 	var out []Issue
@@ -228,6 +255,7 @@ func CheckRecord(cfg config.Config, rec config.Record) []Issue {
 	if net.ParseIP(rec.Target) == nil {
 		out = append(out, Issue{Field: "target", Message: fmt.Sprintf("target %q is not a valid IP address; set a target IP", rec.Target), Severity: SeverityBlock})
 	}
+	out = append(out, recordZoneIssue(cfg, rec.Name)...)
 	if !strings.Contains(rec.Name, ".") && !cfg.SingleWordNames.Enabled {
 		out = append(out, Issue{Field: "name", Message: fmt.Sprintf("single-word name %q requires enabling single-word names in settings", rec.Name), Severity: SeverityBlock})
 	}

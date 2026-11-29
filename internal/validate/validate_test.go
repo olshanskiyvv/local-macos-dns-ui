@@ -123,3 +123,27 @@ func TestCheckConfigRequiresDefaultTLDInZones(t *testing.T) {
 		t.Fatal("expected block for default_tld not in zones")
 	}
 }
+
+func TestCheckRecordRejectsOutOfZoneName(t *testing.T) {
+	cfg := config.Default()
+	issues := CheckRecord(cfg, config.Record{Name: "example.com", Target: "127.0.0.1"})
+	if len(issues) == 0 {
+		t.Fatal("expected block for out-of-zone record")
+	}
+	found := false
+	for _, i := range issues {
+		if strings.Contains(i.Message, "Overrides") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("message should point to Overrides: %v", issues)
+	}
+}
+
+func TestCheckRecordAcceptsInZoneName(t *testing.T) {
+	cfg := config.Default()
+	if got := CheckRecord(cfg, config.Record{Name: "myapp.internal", Target: "127.0.0.1"}); len(got) != 0 {
+		t.Fatalf("unexpected issues: %v", got)
+	}
+}

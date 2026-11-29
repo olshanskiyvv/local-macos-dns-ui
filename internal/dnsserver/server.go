@@ -6,15 +6,16 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/miekg/dns"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/config"
 )
 
 type Server struct {
-	cfg    config.Config
-	addr   string
-	srv    *dns.Server
+	cfg  config.Config
+	addr string
+	srv  *dns.Server
 }
 
 func New(cfg config.Config, listen string) (*Server, error) {
@@ -51,6 +52,30 @@ func (s *Server) inZone(name string) bool {
 	return false
 }
 
+// recordTarget returns the explicit target for a name, if one is configured.
+func (s *Server) recordTarget(name string) (string, bool) {
+	for _, r := range s.cfg.Records {
+		if strings.EqualFold(strings.TrimSuffix(r.Name, "."), name) {
+			return r.Target, true
+		}
+	}
+	return "", false
+}
+
+// overrideTarget returns the target of an active (non-expired) override.
+func (s *Server) overrideTarget(name string) (string, bool) {
+	now := time.Now()
+	for _, o := range s.cfg.Overrides {
+		if !strings.EqualFold(strings.TrimSuffix(o.Name, "."), name) {
+			continue
+		}
+		if now.Before(o.ExpiresAt) {
+			return o.Target, true
+		}
+	}
+	return "", false
+}
+
 func (s *Server) handle(w dns.ResponseWriter, req *dns.Msg) {
 	if len(req.Question) == 0 {
 		return
@@ -61,23 +86,39 @@ func (s *Server) handle(w dns.ResponseWriter, req *dns.Msg) {
 	m.Authoritative = true
 
 	name := strings.ToLower(strings.TrimSuffix(q.Name, "."))
-	if !s.inZone(name) {
-		m.Rcode = dns.RcodeNameError
-		_ = w.WriteMsg(m)
-		return
+	target, ok := s.recordTarget(name)
+	if !ok {
+		target, ok = s.overrideTarget(name)
+	}
+	if !ok {
+		if !s.inZone(name) {
+			m.Rcode = dns.RcodeNameError
+			_ = w.WriteMsg(m)
+			return
+		}
+		target = "127.0.0.1" // zone catch-all
 	}
 
 	switch q.Qtype {
 	case dns.TypeA:
-		m.Answer = append(m.Answer, &dns.A{
-			Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
-			A:   net.ParseIP("127.0.0.1").To4(),
-		})
+		if ip := net.ParseIP(target).To4(); ip != nil {
+			m.Answer = append(m.Answer, &dns.A{
+				Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+				A:   ip,
+			})
+		}
 	case dns.TypeAAAA:
-		m.Answer = append(m.Answer, &dns.AAAA{
-			Hdr:  dns.RR_Header{Name: q.Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60},
-			AAAA: net.ParseIP("::1"),
-		})
+		if ip := net.ParseIP(target); ip != nil && ip.To4() == nil {
+			m.Answer = append(m.Answer, &dns.AAAA{
+				Hdr:  dns.RR_Header{Name: q.Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60},
+				AAAA: ip,
+			})
+		} else if target == "127.0.0.1" {
+			m.Answer = append(m.Answer, &dns.AAAA{
+				Hdr:  dns.RR_Header{Name: q.Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60},
+				AAAA: net.ParseIP("::1"),
+			})
+		}
 	}
 	_ = w.WriteMsg(m)
 }

@@ -44,6 +44,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/records/{id}", s.deleteRecord)
 	s.mux.HandleFunc("POST /api/validate", s.validate)
 	s.mux.HandleFunc("GET /api/status", s.status)
+	s.mux.HandleFunc("GET /api/local-ip", s.localIP)
+	s.mux.HandleFunc("GET /api/overrides", s.listOverrides)
+	s.mux.HandleFunc("POST /api/overrides", s.addOverride)
+	s.mux.HandleFunc("POST /api/overrides/{id}/extend", s.extendOverride)
+	s.mux.HandleFunc("DELETE /api/overrides/{id}", s.deleteOverride)
 
 	sub, _ := fs.Sub(staticFS, "static")
 	s.mux.Handle("GET /", http.FileServer(http.FS(sub)))
@@ -249,4 +254,30 @@ func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 		"zones":    c.Zones,
 		"webui":    c.WebUI,
 	})
+}
+
+// localIP reports the first non-loopback IPv4 address for the LAN panel.
+func (s *Server) localIP(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"ip": firstIPv4()})
+}
+
+func firstIPv4() string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := iface.Addrs()
+		for _, a := range addrs {
+			if ipnet, ok := a.(*net.IPNet); ok {
+				if ip4 := ipnet.IP.To4(); ip4 != nil && !ip4.IsLoopback() {
+					return ip4.String()
+				}
+			}
+		}
+	}
+	return ""
 }

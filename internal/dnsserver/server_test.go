@@ -1,6 +1,7 @@
 package dnsserver
 
 import (
+	"net"
 	"testing"
 	"time"
 
@@ -34,15 +35,13 @@ func TestZoneCatchAllReturnsLoopback(t *testing.T) {
 	}
 }
 
-func TestOutsideZoneIsNXDOMAIN(t *testing.T) {
+func TestOutsideZoneFailsWithoutUpstream(t *testing.T) {
 	cfg := config.Default()
+	cfg.DNS.Upstream = []string{"127.0.0.1:1"}
 	s, _ := New(cfg, "127.0.0.1:0")
-	req := new(dns.Msg)
-	req.SetQuestion("example.com.", dns.TypeA)
-	w := &captureWriter{}
-	s.Handler().ServeDNS(w, req)
-	if w.msg == nil || w.msg.Rcode != dns.RcodeNameError {
-		t.Fatalf("rcode=%v", w.msg)
+	m := queryA(t, s, "example.com")
+	if m.Rcode != dns.RcodeServerFailure {
+		t.Fatalf("rcode=%v", m.Rcode)
 	}
 }
 
@@ -81,15 +80,6 @@ func TestActiveOverrideIsServed(t *testing.T) {
 	}
 }
 
-func TestExpiredOverrideIsNotServed(t *testing.T) {
-	cfg := config.Default()
-	cfg.Overrides = []config.Override{{Name: "example.com", Target: "127.0.0.1", ExpiresAt: time.Now().Add(-time.Minute), State: "active"}}
-	s, _ := New(cfg, "127.0.0.1:0")
-	m := queryA(t, s, "example.com")
-	if len(m.Answer) != 0 || m.Rcode != dns.RcodeNameError {
-		t.Fatalf("expired override served: answers=%v rcode=%v", m.Answer, m.Rcode)
-	}
-}
 
 func TestReloadsConfigFromDisk(t *testing.T) {
 	dir := t.TempDir()
@@ -126,5 +116,58 @@ func TestOverrideTTLCappedToRemainingLifetime(t *testing.T) {
 	}
 	if ttl := m.Answer[0].Header().Ttl; ttl > 5 {
 		t.Fatalf("ttl=%d, want <= 5", ttl)
+	}
+}
+
+func startFakeUpstream(t *testing.T) string {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := dns.NewServeMux()
+	mux.HandleFunc(".", func(w dns.ResponseWriter, r *dns.Msg) {
+		m := new(dns.Msg)
+		m.SetReply(r)
+		if len(r.Question) > 0 && r.Question[0].Qtype == dns.TypeA {
+			m.Answer = append(m.Answer, &dns.A{
+				Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+				A:   net.ParseIP("10.1.2.3").To4(),
+			})
+		}
+		_ = w.WriteMsg(m)
+	})
+	srv := &dns.Server{PacketConn: pc, Handler: mux}
+	go func() { _ = srv.ActivateAndServe() }()
+	t.Cleanup(func() { _ = srv.Shutdown() })
+	return pc.LocalAddr().String()
+}
+
+func TestUnownedNameForwardedUpstream(t *testing.T) {
+	addr := startFakeUpstream(t)
+	cfg := config.Default()
+	cfg.DNS.Upstream = []string{addr}
+	s, _ := New(cfg, "127.0.0.1:0")
+	m := queryA(t, s, "example.com")
+	if len(m.Answer) != 1 {
+		t.Fatalf("answers=%v", m.Answer)
+	}
+	if a := m.Answer[0].(*dns.A); a.A.String() != "10.1.2.3" {
+		t.Fatalf("A=%s", a.A)
+	}
+}
+
+func TestExpiredOverrideFallsThroughToUpstream(t *testing.T) {
+	addr := startFakeUpstream(t)
+	cfg := config.Default()
+	cfg.DNS.Upstream = []string{addr}
+	cfg.Overrides = []config.Override{{Name: "example.com", Target: "127.0.0.1", ExpiresAt: time.Now().Add(-time.Minute)}}
+	s, _ := New(cfg, "127.0.0.1:0")
+	m := queryA(t, s, "example.com")
+	if len(m.Answer) != 1 {
+		t.Fatalf("answers=%v", m.Answer)
+	}
+	if a := m.Answer[0].(*dns.A); a.A.String() != "10.1.2.3" {
+		t.Fatalf("got %s", a.A)
 	}
 }

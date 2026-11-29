@@ -90,3 +90,14 @@ func TestRejectsNonJSONPost(t *testing.T) {
 		t.Fatalf("code=%d", rr.Code)
 	}
 }
+
+func TestLocalIPEndpointReturnsIPv4(t *testing.T) {
+	s, _ := newTestServer(t)
+	rr := serve(s, "GET", "/api/local-ip", "", "")
+	if rr.Code != 200 {
+		t.Fatalf("code=%d", rr.Code)
+	}
+	if !strings.Contains(rr.Body.String(), `"ip"`) {
+		t.Fatalf("body=%s", rr.Body)
+	}
+}

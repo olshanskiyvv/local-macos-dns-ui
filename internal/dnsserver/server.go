@@ -1,7 +1,9 @@
-// Package dnsserver answers DNS queries for the configured local zones.
+// Package dnsserver answers DNS queries for the configured local zones and
+// forwards everything it does not own to upstream resolvers.
 package dnsserver
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"net"
@@ -23,7 +25,6 @@ type Server struct {
 	srv     *dns.Server
 }
 
-// New builds a server from a fixed config (used by tests).
 func New(cfg config.Config, listen string) (*Server, error) {
 	if listen == "" {
 		listen = fmt.Sprintf("%s:%d", cfg.DNS.Listen, cfg.DNS.Port)
@@ -31,7 +32,6 @@ func New(cfg config.Config, listen string) (*Server, error) {
 	return &Server{cfg: cfg, addr: listen}, nil
 }
 
-// NewFromPath builds a server that reloads cfgPath when it changes on disk.
 func NewFromPath(path, listen string) (*Server, error) {
 	cfg, err := config.Load(path)
 	if err != nil {
@@ -50,7 +50,6 @@ func NewFromPath(path, listen string) (*Server, error) {
 
 func (s *Server) Handler() dns.Handler { return dns.HandlerFunc(s.handle) }
 
-// ListenAndServe binds UDP explicitly so bind failures surface immediately.
 func (s *Server) ListenAndServe() error {
 	pc, err := net.ListenPacket("udp", s.addr)
 	if err != nil {
@@ -67,7 +66,6 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.srv.ShutdownContext(ctx)
 }
 
-// current returns the config, reloading from disk if the file changed.
 func (s *Server) current() config.Config {
 	if s.cfgPath != "" {
 		if fi, err := os.Stat(s.cfgPath); err == nil {
@@ -105,7 +103,6 @@ func recordTarget(cfg config.Config, name string) (string, bool) {
 	return "", false
 }
 
-// overrideTarget returns the target and a TTL capped to the remaining lifetime.
 func overrideTarget(cfg config.Config, name string) (string, int, bool) {
 	now := time.Now()
 	for _, o := range cfg.Overrides {
@@ -127,32 +124,92 @@ func overrideTarget(cfg config.Config, name string) (string, int, bool) {
 	return "", 0, false
 }
 
+func systemUpstreams() []string {
+	f, err := os.Open("/etc/resolv.conf")
+	if err != nil {
+		return []string{"8.8.8.8:53"}
+	}
+	defer f.Close()
+	var out []string
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		fields := strings.Fields(strings.TrimSpace(sc.Text()))
+		if len(fields) >= 2 && fields[0] == "nameserver" {
+			out = append(out, net.JoinHostPort(fields[1], "53"))
+		}
+	}
+	if len(out) == 0 {
+		return []string{"8.8.8.8:53"}
+	}
+	return out
+}
+
+func upstreamList(cfg config.Config) []string {
+	if len(cfg.DNS.Upstream) > 0 {
+		return cfg.DNS.Upstream
+	}
+	return systemUpstreams()
+}
+
+// forwardUpstream relays a query we do not own, skipping our own listener
+// (otherwise an override resolver file would create a forwarding loop).
+func forwardUpstream(cfg config.Config, req *dns.Msg) (*dns.Msg, error) {
+	self := fmt.Sprintf("%s:%d", cfg.DNS.Listen, cfg.DNS.Port)
+	c := &dns.Client{Net: "udp", Timeout: 2 * time.Second}
+	var lastErr error
+	for _, u := range upstreamList(cfg) {
+		if u == "" || u == self {
+			continue
+		}
+		resp, _, err := c.Exchange(req, u)
+		if err == nil && resp != nil {
+			return resp, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no upstream resolvers")
+	}
+	return nil, lastErr
+}
+
 func (s *Server) handle(w dns.ResponseWriter, req *dns.Msg) {
 	if len(req.Question) == 0 {
 		return
 	}
 	cfg := s.current()
 	q := req.Question[0]
+	name := strings.ToLower(strings.TrimSuffix(q.Name, "."))
+
+	if target, ttl, ok := overrideTarget(cfg, name); ok {
+		s.answer(w, req, target, ttl)
+		return
+	}
+	if target, ok := recordTarget(cfg, name); ok {
+		s.answer(w, req, target, 60)
+		return
+	}
+	if inZone(cfg, name) {
+		s.answer(w, req, "127.0.0.1", 60)
+		return
+	}
+
+	if resp, err := forwardUpstream(cfg, req); err == nil && resp != nil {
+		_ = w.WriteMsg(resp)
+		return
+	}
 	m := new(dns.Msg)
 	m.SetReply(req)
+	m.Authoritative = false
+	m.Rcode = dns.RcodeServerFailure
+	_ = w.WriteMsg(m)
+}
 
-	name := strings.ToLower(strings.TrimSuffix(q.Name, "."))
-	target, ttl, ok := overrideTarget(cfg, name)
-	if !ok {
-		if rt, found := recordTarget(cfg, name); found {
-			target, ttl, ok = rt, 60, true
-		}
-	}
-	if !ok {
-		if !inZone(cfg, name) {
-			m.Rcode = dns.RcodeNameError
-			_ = w.WriteMsg(m)
-			return
-		}
-		target, ttl = "127.0.0.1", 60
-	}
+func (s *Server) answer(w dns.ResponseWriter, req *dns.Msg, target string, ttl int) {
+	q := req.Question[0]
+	m := new(dns.Msg)
+	m.SetReply(req)
 	m.Authoritative = true
-
 	switch q.Qtype {
 	case dns.TypeA:
 		if ip := net.ParseIP(target).To4(); ip != nil {

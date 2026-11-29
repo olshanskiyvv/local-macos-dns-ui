@@ -20,6 +20,8 @@ type HostEntry struct {
 type Manager interface {
 	InstallZone(tld string) error
 	RemoveZone(tld string) error
+	InstallOverride(domain string) error
+	RemoveOverride(domain string) error
 	SyncHosts(entries []HostEntry, enabled bool) error
 	FlushCache() error
 }
@@ -136,4 +138,44 @@ func (m *MacOS) FlushCache() error {
 		return nil
 	}
 	return m.Run("killall", "-HUP", "mDNSResponder")
+}
+
+// safeDomain allows a dotted FQDN but rejects traversal and unsafe characters.
+func safeDomain(s string) bool {
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	if strings.ContainsAny(s, "/\\") || strings.HasPrefix(s, ".") || strings.HasSuffix(s, ".") || strings.Contains(s, "..") {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+// InstallOverride routes a specific public domain to our DNS server.
+func (m *MacOS) InstallOverride(domain string) error {
+	if !safeDomain(domain) {
+		return fmt.Errorf("refusing unsafe override domain %q", domain)
+	}
+	if err := os.MkdirAll(m.ResolverDir, 0o755); err != nil {
+		return err
+	}
+	body := fmt.Sprintf("nameserver %s\nport %d\n", m.ns(), m.port())
+	return os.WriteFile(filepath.Join(m.ResolverDir, domain), []byte(body), 0o644)
+}
+
+// RemoveOverride drops the override resolver file, restoring normal resolution.
+func (m *MacOS) RemoveOverride(domain string) error {
+	if !safeDomain(domain) {
+		return fmt.Errorf("refusing unsafe override domain %q", domain)
+	}
+	err := os.Remove(filepath.Join(m.ResolverDir, domain))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
 }

@@ -31,8 +31,9 @@ type SingleWordNames struct {
 }
 
 type DNSConfig struct {
-	Listen string `json:"listen"`
-	Port   int    `json:"port"`
+	Listen   string   `json:"listen"`
+	Port     int      `json:"port"`
+	Upstream []string `json:"upstream,omitempty"`
 }
 
 type WebUIConfig struct {
@@ -50,6 +51,7 @@ type Config struct {
 	WebUI           WebUIConfig     `json:"webui"`
 	Records         []Record        `json:"records"`
 	Overrides       []Override      `json:"overrides"`
+	AppliedOverrides []string       `json:"applied_overrides,omitempty"`
 }
 
 func Default() Config {

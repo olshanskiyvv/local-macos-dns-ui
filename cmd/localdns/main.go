@@ -170,6 +170,22 @@ func checkConfig(cfg config.Config) (issues []validate.Issue) {
 	return issues
 }
 
+// chownToUser hands a root-written file back to the invoking user so the
+// unprivileged daemon can keep writing it.
+func chownToUser(path string) {
+	uidStr, gidStr := os.Getenv("SUDO_UID"), os.Getenv("SUDO_GID")
+	if uidStr == "" || gidStr == "" {
+		return
+	}
+	uid, err1 := strconv.Atoi(uidStr)
+	gid, err2 := strconv.Atoi(gidStr)
+	if err1 != nil || err2 != nil {
+		return
+	}
+	_ = os.Chown(path, uid, gid)
+	_ = os.Chown(filepath.Dir(path), uid, gid)
+}
+
 func removeLegacy() {
 	_ = exec.Command("launchctl", "bootout", "system/"+launcher.LegacyProxyLabel).Run()
 	_ = os.Remove(filepath.Join("/Library/LaunchDaemons", launcher.LegacyProxyLabel+".plist"))
@@ -243,6 +259,7 @@ func install() int {
 		fmt.Fprintln(os.Stderr, "save config:", err)
 		return 1
 	}
+	chownToUser(path)
 	entries := hostEntries(cfg)
 	if err := m.SyncHosts(entries, cfg.SingleWordNames.Enabled); err != nil {
 		fmt.Fprintln(os.Stderr, "sync hosts:", err)
@@ -258,6 +275,7 @@ func install() int {
 		fmt.Printf("wrote proxy LaunchDaemon %s (port 80)\n", p)
 	}
 	if p, err := writePlist(); err == nil {
+		chownToUser(p)
 		uid := os.Getenv("SUDO_UID")
 		if uid == "" {
 			uid = fmt.Sprintf("%d", os.Getuid())

@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,7 +32,8 @@ func NewServer(cfgPath string) *Server {
 	return s
 }
 
-func (s *Server) Handler() http.Handler { return s.mux }
+// Handler wraps the routes in the loopback-only security guard.
+func (s *Server) Handler() http.Handler { return s.guard(s.mux) }
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/config", s.getConfig)
@@ -43,6 +47,42 @@ func (s *Server) routes() {
 
 	sub, _ := fs.Sub(staticFS, "static")
 	s.mux.Handle("GET /", http.FileServer(http.FS(sub)))
+}
+
+func loopbackHost(h string) bool {
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	h = strings.Trim(h, "[]")
+	switch strings.ToLower(h) {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	}
+	return false
+}
+
+// guard rejects foreign Host/Origin and non-JSON writes (DNS rebinding / CSRF).
+func (s *Server) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !loopbackHost(r.Host) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			u, err := url.Parse(origin)
+			if err != nil || !loopbackHost(u.Host) {
+				http.Error(w, "forbidden origin", http.StatusForbidden)
+				return
+			}
+		}
+		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
+			if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+				http.Error(w, "unsupported media type", http.StatusUnsupportedMediaType)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -109,14 +149,16 @@ func (s *Server) addRecord(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if rec.ID == "" {
-		rec.ID = fmt.Sprintf("%d", time.Now().UnixNano())
-	}
 	c, err := config.Load(s.cfgPath)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if issues := validate.CheckRecord(c, rec); hasBlock(issues) {
+		writeJSON(w, http.StatusUnprocessableEntity, issues)
+		return
+	}
+	rec.ID = fmt.Sprintf("%d", time.Now().UnixNano())
 	c.Records = append(c.Records, rec)
 	if err := config.Save(s.cfgPath, c); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -140,16 +182,21 @@ func (s *Server) updateRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range c.Records {
-		if c.Records[i].ID == id {
-			rec.ID = id
-			c.Records[i] = rec
-			if err := config.Save(s.cfgPath, c); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			writeJSON(w, http.StatusOK, rec)
+		if c.Records[i].ID != id {
+			continue
+		}
+		rec.ID = id
+		if issues := validate.CheckRecord(c, rec); hasBlock(issues) {
+			writeJSON(w, http.StatusUnprocessableEntity, issues)
 			return
 		}
+		c.Records[i] = rec
+		if err := config.Save(s.cfgPath, c); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, rec)
+		return
 	}
 	http.NotFound(w, r)
 }
@@ -163,18 +210,18 @@ func (s *Server) deleteRecord(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	kept := c.Records[:0]
-	for _, rec := range c.Records {
-		if rec.ID != id {
-			kept = append(kept, rec)
+	for i, rec := range c.Records {
+		if rec.ID == id {
+			c.Records = append(c.Records[:i], c.Records[i+1:]...)
+			if err := config.Save(s.cfgPath, c); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
 		}
 	}
-	c.Records = kept
-	if err := config.Save(s.cfgPath, c); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	http.NotFound(w, r)
 }
 
 func (s *Server) validate(w http.ResponseWriter, _ *http.Request) {

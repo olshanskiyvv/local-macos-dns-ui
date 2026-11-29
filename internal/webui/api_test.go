@@ -1,7 +1,6 @@
 package webui
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
@@ -17,10 +16,20 @@ func newTestServer(t *testing.T) (*Server, string) {
 	return NewServer(p), p
 }
 
+func serve(s *Server, method, path, body, ctype string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Host = "127.0.0.1"
+	if ctype != "" {
+		req.Header.Set("Content-Type", ctype)
+	}
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	return rr
+}
+
 func TestGetConfigReturnsJSON(t *testing.T) {
 	s, _ := newTestServer(t)
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/api/config", nil))
+	rr := serve(s, "GET", "/api/config", "", "")
 	if rr.Code != 200 {
 		t.Fatalf("code=%d body=%s", rr.Code, rr.Body)
 	}
@@ -31,9 +40,7 @@ func TestGetConfigReturnsJSON(t *testing.T) {
 
 func TestAddRecordPersists(t *testing.T) {
 	s, p := newTestServer(t)
-	body := `{"name":"myapp.internal","target":"127.0.0.1"}`
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("POST", "/api/records", strings.NewReader(body)))
+	rr := serve(s, "POST", "/api/records", `{"name":"myapp.internal","target":"127.0.0.1"}`, "application/json")
 	if rr.Code != 201 {
 		t.Fatalf("code=%d body=%s", rr.Code, rr.Body)
 	}
@@ -46,14 +53,40 @@ func TestAddRecordPersists(t *testing.T) {
 	}
 }
 
+func TestAddRecordRejectsBadTarget(t *testing.T) {
+	s, _ := newTestServer(t)
+	rr := serve(s, "POST", "/api/records", `{"name":"x.internal","target":"not-an-ip"}`, "application/json")
+	if rr.Code != 422 {
+		t.Fatalf("code=%d body=%s", rr.Code, rr.Body)
+	}
+}
+
 func TestValidateEndpointBlocksReservedZone(t *testing.T) {
 	s, _ := newTestServer(t)
 	cfg := config.Default()
 	cfg.Zones = []config.Zone{{TLD: "local"}}
 	b, _ := json.Marshal(cfg)
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("PUT", "/api/config", bytes.NewReader(b)))
+	rr := serve(s, "PUT", "/api/config", string(b), "application/json")
 	if rr.Code != 422 {
 		t.Fatalf("code=%d body=%s", rr.Code, rr.Body)
+	}
+}
+
+func TestRejectsForeignHost(t *testing.T) {
+	s, _ := newTestServer(t)
+	req := httptest.NewRequest("GET", "/api/config", nil)
+	req.Host = "evil.example"
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != 403 {
+		t.Fatalf("code=%d", rr.Code)
+	}
+}
+
+func TestRejectsNonJSONPost(t *testing.T) {
+	s, _ := newTestServer(t)
+	rr := serve(s, "POST", "/api/records", `{}`, "text/plain")
+	if rr.Code != 415 {
+		t.Fatalf("code=%d", rr.Code)
 	}
 }

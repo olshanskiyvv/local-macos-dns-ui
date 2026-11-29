@@ -7,11 +7,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"os/user"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/config"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/dnsserver"
+	"github.com/olshanskiyvv/local-macos-dns-ui/internal/launcher"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/resolver"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/validate"
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/webui"
@@ -57,39 +60,48 @@ func configPath() string {
 
 func serve() error {
 	path := configPath()
+	dnsSrv, err := dnsserver.NewFromPath(path, "")
+	if err != nil {
+		return err
+	}
 	cfg, err := config.Load(path)
 	if err != nil {
 		return err
 	}
-	dnsSrv, err := dnsserver.New(cfg, "")
-	if err != nil {
-		return err
-	}
-	go func() {
-		if err := dnsSrv.ListenAndServe(); err != nil {
-			fmt.Fprintln(os.Stderr, "dns:", err)
-		}
-	}()
-
 	web := webui.NewServer(path)
 	addr := fmt.Sprintf("%s:%d", cfg.WebUI.Listen, cfg.WebUI.Port)
 	httpSrv := &http.Server{Addr: addr, Handler: web.Handler()}
-	go func() {
-		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			fmt.Fprintln(os.Stderr, "webui:", err)
-		}
-	}()
+
+	errCh := make(chan error, 2)
+	go func() { errCh <- dnsSrv.ListenAndServe() }()
+	go func() { errCh <- httpSrv.ListenAndServe() }()
 
 	fmt.Printf("DNS on %s:%d, WebUI on http://%s\n", cfg.DNS.Listen, cfg.DNS.Port, addr)
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
+	select {
+	case err := <-errCh:
+		return err
+	case <-stop:
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
 	return dnsSrv.Shutdown(ctx)
+}
+
+func checkConfig(cfg config.Config) (issues []validate.Issue) {
+	checker := validate.NewChecker()
+	checker.Nameserver = cfg.DNS.Listen
+	checker.ExpectedPort = cfg.DNS.Port
+	issues = validate.CheckConfig(cfg)
+	issues = append(issues, checker.CheckPort(cfg.DNS.Port)...)
+	for _, z := range cfg.Zones {
+		issues = append(issues, checker.CheckZoneResolver(z.TLD)...)
+	}
+	return issues
 }
 
 func install() int {
@@ -99,14 +111,8 @@ func install() int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	checker := validate.NewChecker()
-	issues := validate.CheckConfig(cfg)
-	issues = append(issues, checker.CheckPort(cfg.DNS.Port)...)
-	for _, z := range cfg.Zones {
-		issues = append(issues, checker.CheckZoneResolver(z.TLD)...)
-	}
 	blocked := false
-	for _, i := range issues {
+	for _, i := range checkConfig(cfg) {
 		label := "warn"
 		if i.Severity == validate.SeverityBlock {
 			label = "block"
@@ -123,36 +129,67 @@ func install() int {
 		fmt.Fprintf(os.Stderr, "resolver files need root. Re-run:\n  sudo %s install\n", os.Args[0])
 		return 2
 	}
+
 	m := resolver.NewMacOS()
+	m.Port = cfg.DNS.Port
+	m.Nameserver = cfg.DNS.Listen
 	for _, z := range cfg.Zones {
 		if err := m.InstallZone(z.TLD); err != nil {
 			fmt.Fprintln(os.Stderr, "install zone:", err)
 			return 1
 		}
 	}
-	if cfg.SingleWordNames.Enabled {
-		var names []string
-		for _, r := range cfg.Records {
-			if !containsDot(r.Name) {
-				names = append(names, r.Name)
-			}
-		}
-		if err := m.SyncHosts(names, true); err != nil {
-			fmt.Fprintln(os.Stderr, "sync hosts:", err)
-			return 1
-		}
+	entries := hostEntries(cfg)
+	if err := m.SyncHosts(entries, cfg.SingleWordNames.Enabled); err != nil {
+		fmt.Fprintln(os.Stderr, "sync hosts:", err)
+		return 1
 	}
 	if err := m.FlushCache(); err != nil {
 		fmt.Fprintln(os.Stderr, "flush cache:", err)
 		return 1
 	}
+	if p, err := writePlist(); err == nil {
+		fmt.Printf("wrote LaunchAgent %s\n  enable with: launchctl bootstrap gui/$(id -u) %s\n", p, p)
+	}
 	fmt.Println("installed resolver zones; start with: localdns serve")
 	return 0
 }
 
+func hostEntries(cfg config.Config) []resolver.HostEntry {
+	var out []resolver.HostEntry
+	for _, r := range cfg.Records {
+		if filepath.Base(r.Name) == r.Name && !containsDot(r.Name) {
+			out = append(out, resolver.HostEntry{Name: r.Name, Target: r.Target})
+		}
+	}
+	return out
+}
+
+func userHome() string {
+	if su := os.Getenv("SUDO_USER"); su != "" {
+		if u, err := user.Lookup(su); err == nil {
+			return u.HomeDir
+		}
+	}
+	home, _ := os.UserHomeDir()
+	return home
+}
+
+func writePlist() (string, error) {
+	dir := filepath.Join(userHome(), "Library", "LaunchAgents")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	p := filepath.Join(dir, launcher.Label+".plist")
+	return p, os.WriteFile(p, launcher.Plist(bin, 8080), 0o644)
+}
+
 func uninstall() int {
-	path := configPath()
-	cfg, err := config.Load(path)
+	cfg, err := config.Load(configPath())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -169,6 +206,8 @@ func uninstall() int {
 	}
 	_ = m.SyncHosts(nil, false)
 	_ = m.FlushCache()
+	p := filepath.Join(userHome(), "Library", "LaunchAgents", launcher.Label+".plist")
+	_ = os.Remove(p)
 	fmt.Println("removed resolver zones")
 	return 0
 }

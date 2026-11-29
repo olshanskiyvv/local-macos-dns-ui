@@ -2,8 +2,9 @@ module github.com/olshanskiyvv/local-macos-dns-ui
 
 go 1.22
 
+require github.com/miekg/dns v1.1.62
+
 require (
-	github.com/miekg/dns v1.1.62 // indirect
 	golang.org/x/mod v0.18.0 // indirect
 	golang.org/x/net v0.27.0 // indirect
 	golang.org/x/sync v0.7.0 // indirect

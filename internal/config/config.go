@@ -23,7 +23,7 @@ type Override struct {
 	Name      string    `json:"name"`
 	Target    string    `json:"target"`
 	ExpiresAt time.Time `json:"expires_at"`
-	State     string    `json:"state"` // active | expired
+	State     string    `json:"state"`
 }
 
 type SingleWordNames struct {
@@ -52,7 +52,6 @@ type Config struct {
 	Overrides       []Override      `json:"overrides"`
 }
 
-// Default returns the zero-config defaults from the spec.
 func Default() Config {
 	return Config{
 		Version:    1,
@@ -65,7 +64,6 @@ func Default() Config {
 	}
 }
 
-// DefaultPath returns the per-user config file location.
 func DefaultPath() (string, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
@@ -74,7 +72,6 @@ func DefaultPath() (string, error) {
 	return filepath.Join(base, "localdns", "config.json"), nil
 }
 
-// Load reads and JSON-decodes the config; missing file yields defaults.
 func Load(path string) (Config, error) {
 	cfg := Default()
 	b, err := os.ReadFile(path)
@@ -90,7 +87,7 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
-// Save writes the config atomically with sane permissions.
+// Save writes via temp file + rename so a crash cannot corrupt the store.
 func Save(path string, c Config) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -99,5 +96,9 @@ func Save(path string, c Config) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(b, '\n'), 0o644)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

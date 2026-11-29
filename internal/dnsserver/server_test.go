@@ -90,3 +90,41 @@ func TestExpiredOverrideIsNotServed(t *testing.T) {
 		t.Fatalf("expired override served: answers=%v rcode=%v", m.Answer, m.Rcode)
 	}
 }
+
+func TestReloadsConfigFromDisk(t *testing.T) {
+	dir := t.TempDir()
+	p := dir + "/config.json"
+	cfg := config.Default()
+	if err := config.Save(p, cfg); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewFromPath(p, "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := queryA(t, s, "anything.internal")
+	if first.Answer[0].(*dns.A).A.String() != "127.0.0.1" {
+		t.Fatalf("unexpected first answer")
+	}
+	cfg.Records = []config.Record{{ID: "1", Name: "anything.internal", Target: "10.0.0.9"}}
+	if err := config.Save(p, cfg); err != nil {
+		t.Fatal(err)
+	}
+	second := queryA(t, s, "anything.internal")
+	if got := second.Answer[0].(*dns.A).A.String(); got != "10.0.0.9" {
+		t.Fatalf("did not reload: got %s", got)
+	}
+}
+
+func TestOverrideTTLCappedToRemainingLifetime(t *testing.T) {
+	cfg := config.Default()
+	cfg.Overrides = []config.Override{{Name: "example.com", Target: "127.0.0.1", ExpiresAt: time.Now().Add(5 * time.Second)}}
+	s, _ := New(cfg, "127.0.0.1:0")
+	m := queryA(t, s, "example.com")
+	if len(m.Answer) != 1 {
+		t.Fatalf("answers=%v", m.Answer)
+	}
+	if ttl := m.Answer[0].Header().Ttl; ttl > 5 {
+		t.Fatalf("ttl=%d, want <= 5", ttl)
+	}
+}

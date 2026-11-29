@@ -96,3 +96,30 @@ func TestOverrideTTLOver24hRejected(t *testing.T) {
 		t.Fatal("expected TTL block")
 	}
 }
+
+func TestCheckZoneRejectsTraversal(t *testing.T) {
+	for _, bad := range []string{"../../etc/hosts", "a/b", "", "..", "Foo Bar"} {
+		if issues := CheckZone(bad); len(issues) == 0 || issues[0].Severity != SeverityBlock {
+			t.Errorf("CheckZone(%q) = %v, want block", bad, issues)
+		}
+	}
+}
+
+func TestCheckZoneResolverAcceptsOwnFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "internal"), []byte("nameserver 127.0.0.1\nport 5300\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := &Checker{ResolverDir: dir}
+	if got := c.CheckZoneResolver("internal"); len(got) != 0 {
+		t.Fatalf("own file blocked: %v", got)
+	}
+}
+
+func TestCheckConfigRequiresDefaultTLDInZones(t *testing.T) {
+	cfg := config.Default()
+	cfg.DefaultTLD = "other"
+	if got := CheckConfig(cfg); len(got) == 0 {
+		t.Fatal("expected block for default_tld not in zones")
+	}
+}

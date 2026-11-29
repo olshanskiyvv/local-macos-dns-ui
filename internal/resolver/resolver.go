@@ -10,11 +10,17 @@ import (
 	"strings"
 )
 
+// HostEntry is one single-word name mapped in /etc/hosts.
+type HostEntry struct {
+	Name   string
+	Target string
+}
+
 // Manager is the OS-specific resolver surface used by the installer.
 type Manager interface {
 	InstallZone(tld string) error
 	RemoveZone(tld string) error
-	SyncHosts(names []string, enabled bool) error
+	SyncHosts(entries []HostEntry, enabled bool) error
 	FlushCache() error
 }
 
@@ -27,6 +33,7 @@ const (
 type MacOS struct {
 	ResolverDir string
 	HostsPath   string
+	Nameserver  string
 	Port        int
 	Run         func(name string, args ...string) error
 }
@@ -35,11 +42,19 @@ func NewMacOS() *MacOS {
 	return &MacOS{
 		ResolverDir: "/etc/resolver",
 		HostsPath:   "/etc/hosts",
+		Nameserver:  "127.0.0.1",
 		Port:        5300,
 		Run: func(name string, args ...string) error {
 			return exec.Command(name, args...).Run()
 		},
 	}
+}
+
+func (m *MacOS) ns() string {
+	if m.Nameserver == "" {
+		return "127.0.0.1"
+	}
+	return m.Nameserver
 }
 
 func (m *MacOS) port() int {
@@ -49,17 +64,32 @@ func (m *MacOS) port() int {
 	return m.Port
 }
 
-// InstallZone writes /etc/resolver/<tld> pointing at the local DNS server.
+// safeLabel rejects anything that is not a single path-safe DNS label.
+func safeLabel(tld string) bool {
+	if tld == "" || tld == "." || tld == ".." {
+		return false
+	}
+	if strings.ContainsAny(tld, "/\\") {
+		return false
+	}
+	return filepath.Base(tld) == tld
+}
+
 func (m *MacOS) InstallZone(tld string) error {
+	if !safeLabel(tld) {
+		return fmt.Errorf("refusing unsafe zone label %q", tld)
+	}
 	if err := os.MkdirAll(m.ResolverDir, 0o755); err != nil {
 		return err
 	}
-	body := fmt.Sprintf("nameserver 127.0.0.1\nport %d\n", m.port())
+	body := fmt.Sprintf("nameserver %s\nport %d\n", m.ns(), m.port())
 	return os.WriteFile(filepath.Join(m.ResolverDir, tld), []byte(body), 0o644)
 }
 
-// RemoveZone deletes the zone's resolver file (missing file is not an error).
 func (m *MacOS) RemoveZone(tld string) error {
+	if !safeLabel(tld) {
+		return fmt.Errorf("refusing unsafe zone label %q", tld)
+	}
 	err := os.Remove(filepath.Join(m.ResolverDir, tld))
 	if os.IsNotExist(err) {
 		return nil
@@ -68,7 +98,7 @@ func (m *MacOS) RemoveZone(tld string) error {
 }
 
 // SyncHosts rewrites only the localdns-managed block in /etc/hosts.
-func (m *MacOS) SyncHosts(names []string, enabled bool) error {
+func (m *MacOS) SyncHosts(entries []HostEntry, enabled bool) error {
 	b, err := os.ReadFile(m.HostsPath)
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -93,15 +123,14 @@ func (m *MacOS) SyncHosts(names []string, enabled bool) error {
 	}
 	if enabled {
 		out = append(out, beginMarker)
-		for _, n := range names {
-			out = append(out, "127.0.0.1 "+n)
+		for _, e := range entries {
+			out = append(out, e.Target+" "+e.Name)
 		}
 		out = append(out, endMarker)
 	}
 	return os.WriteFile(m.HostsPath, []byte(strings.Join(out, "\n")+"\n"), 0o644)
 }
 
-// FlushCache asks mDNSResponder to reload resolver configuration.
 func (m *MacOS) FlushCache() error {
 	if m.Run == nil {
 		return nil

@@ -392,6 +392,29 @@ func userHome() string {
 	return home
 }
 
+// copyExecutable replaces dst via a temp file + rename. Overwriting a signed
+// binary in place invalidates its code-signing cache and the kernel then kills
+// it with SIGKILL (OS_REASON_CODESIGNING) on the next exec; a rename gives the
+// path a fresh vnode with a valid signature.
+func copyExecutable(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	tmp := dst + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
 func installBinary() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -401,17 +424,7 @@ func installBinary() (string, error) {
 	if exe == dst {
 		return dst, nil
 	}
-	data, err := os.ReadFile(exe)
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(dst, data, 0o755); err != nil {
-		return "", err
-	}
-	return dst, nil
+	return dst, copyExecutable(exe, dst)
 }
 
 func writePlist(bin string) (string, error) {

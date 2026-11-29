@@ -25,6 +25,7 @@ async function load() {
     for (const r of cfg.records || []) {
       const row = document.createElement("tr");
       row.appendChild(cell(r.name)); row.appendChild(cell(r.target));
+      row.appendChild(cell(r.port ? String(r.port) : "—"));
       const actions = document.createElement("td");
       const edit = document.createElement("button"); edit.textContent = "Edit";
       edit.onclick = async () => {
@@ -63,7 +64,8 @@ document.getElementById("r-add").onclick = async () => {
   const name = document.getElementById("r-name").value.trim();
   const target = document.getElementById("r-target").value.trim() || "127.0.0.1";
   if (!name) return;
-  try { await postJSON("/api/records", { name, target }); document.getElementById("r-name").value = ""; load(); }
+  const port = +document.getElementById("r-port").value || undefined;
+  try { await postJSON("/api/records", { name, target, port }); document.getElementById("r-name").value = ""; load(); }
   catch (e) { alert(e.message); }
 };
 

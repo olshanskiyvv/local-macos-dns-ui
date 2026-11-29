@@ -67,3 +67,20 @@ query is forwarded to upstream resolvers (`dns.upstream`, default from
 `/etc/resolv.conf`), so the name returns to its real address instead of
 being black-holed. Extend an override from the UI (same risk confirmation)
 and re-run `sudo ./bin/localdns install` to re-arm it.
+
+## Port mapping (name → backend port)
+
+Add a record with a **port** (e.g. `myapp.internal` → `127.0.0.1:3000`). The
+reverse proxy routes by `Host` header:
+
+```bash
+# unprivileged dev proxy (default 127.0.0.1:8080)
+curl -H 'Host: myapp.internal' http://127.0.0.1:8080/
+
+# production: bind 80 via the root proxy daemon installed by
+sudo ./bin/localdns install
+# then: curl http://myapp.internal/  (DNS -> 127.0.0.1, proxy :80 -> :3000)
+```
+
+Only records with a port are proxied; targets must be loopback (SSRF guard).
+HTTP on 80 only in v3; HTTPS/443 and TLS are a later iteration.

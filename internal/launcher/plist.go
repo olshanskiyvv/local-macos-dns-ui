@@ -6,6 +6,9 @@ import "fmt"
 // Label is the launchd service label / bundle identifier.
 const Label = "com.olshanskiyvv.localdns"
 
+// ProxyLabel is the root daemon that binds port 80.
+const ProxyLabel = "com.olshanskiyvv.localdns.proxy"
+
 // Plist renders a user LaunchAgent that keeps `localdns serve` running.
 func Plist(binPath string, webPort int) []byte {
 	return []byte(fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
@@ -31,4 +34,28 @@ func Plist(binPath string, webPort int) []byte {
 </dict>
 </plist>
 `, Label, binPath, webPort))
+}
+
+// ProxyPlist renders a root LaunchDaemon running `localdns proxy` on port 80.
+func ProxyPlist(binPath string) []byte {
+	return []byte(fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>%s</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>%s</string>
+    <string>proxy</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>/tmp/localdns-proxy.err</string>
+</dict>
+</plist>
+`, ProxyLabel, binPath))
 }

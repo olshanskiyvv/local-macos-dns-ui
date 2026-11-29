@@ -80,3 +80,27 @@ func TestRejectsNonLoopbackTarget(t *testing.T) {
 		t.Fatalf("code=%d", got.Code)
 	}
 }
+
+func TestReloadsConfigFromDisk(t *testing.T) {
+	host, port := backend(t, "A")
+	dir := t.TempDir()
+	p := dir + "/config.json"
+	cfg := config.Default()
+	if err := config.Save(p, cfg); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewFromPath(p, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := do(s, "myapp.internal"); got.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 before record, got %d", got.Code)
+	}
+	cfg.Records = []config.Record{{Name: "myapp.internal", Target: host, Port: port}}
+	if err := config.Save(p, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := do(s, "myapp.internal"); got.Body.String() != "A" {
+		t.Fatalf("did not reload: %q", got.Body.String())
+	}
+}

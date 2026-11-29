@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -30,7 +31,14 @@ func main() {
 	}
 	switch os.Args[1] {
 	case "proxy":
-		if err := runProxy(); err != nil {
+		port := 0
+		args := os.Args[2:]
+		for i := 0; i < len(args); i++ {
+			if args[i] == "--port" && i+1 < len(args) {
+				port, _ = strconv.Atoi(args[i+1])
+			}
+		}
+		if err := runProxy(port); err != nil {
 			fmt.Fprintln(os.Stderr, "proxy:", err)
 			os.Exit(1)
 		}
@@ -59,6 +67,13 @@ func configPath() string {
 	if p := os.Getenv("LOCALDNS_CONFIG"); p != "" {
 		return p
 	}
+	if os.Geteuid() == 0 {
+		if su := os.Getenv("SUDO_USER"); su != "" {
+			if u, err := user.Lookup(su); err == nil {
+				return filepath.Join(u.HomeDir, "Library", "Application Support", "localdns", "config.json")
+			}
+		}
+	}
 	p, err := config.DefaultPath()
 	if err != nil {
 		return "config.json"
@@ -84,7 +99,7 @@ func serve() error {
 	go func() { errCh <- dnsSrv.ListenAndServe() }()
 	go func() { errCh <- httpSrv.ListenAndServe() }()
 
-	proxySrv := proxy.New(cfg)
+	proxySrv, _ := proxy.NewFromPath(path, 0)
 	go func() {
 		if err := proxySrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			fmt.Fprintln(os.Stderr, "proxy:", err)
@@ -107,13 +122,13 @@ func serve() error {
 	return dnsSrv.Shutdown(ctx)
 }
 
-func runProxy() error {
-	cfg, err := config.Load(configPath())
+func runProxy(port int) error {
+	s, err := proxy.NewFromPath(configPath(), port)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("proxy on %s:%d\n", cfg.Proxy.Listen, cfg.Proxy.Port)
-	return proxy.New(cfg).ListenAndServe()
+	fmt.Printf("proxy on %s\n", configPath())
+	return s.ListenAndServe()
 }
 
 func checkConfig(cfg config.Config) (issues []validate.Issue) {
@@ -205,6 +220,7 @@ func install() int {
 		return 1
 	}
 	if p, err := writeProxyDaemon(); err == nil {
+		_ = exec.Command("launchctl", "bootout", "system/"+launcher.ProxyLabel).Run()
 		_ = exec.Command("launchctl", "bootstrap", "system", p).Run()
 		fmt.Printf("wrote proxy LaunchDaemon %s (port 80)\n", p)
 	}
@@ -213,7 +229,8 @@ func install() int {
 		if uid == "" {
 			uid = fmt.Sprintf("%d", os.Getuid())
 		}
-		_ = exec.Command("launchctl", "bootstrap", "gui/"+uid, p).Run()
+		_ = exec.Command("launchctl", "bootout", "gui/"+uid+"/"+launcher.Label).Run()
+		_ = exec.Command("launchctl", "asuser", uid, "launchctl", "bootstrap", "gui/"+uid, p).Run()
 		fmt.Printf("wrote LaunchAgent %s\n  enable with: launchctl bootstrap gui/$(id -u) %s\n", p, p)
 	}
 	fmt.Println("installed resolver zones; start with: localdns serve")
@@ -259,7 +276,7 @@ func writeProxyDaemon() (string, error) {
 		return "", err
 	}
 	p := filepath.Join("/Library/LaunchDaemons", launcher.ProxyLabel+".plist")
-	return p, os.WriteFile(p, launcher.ProxyPlist(bin), 0o644)
+	return p, os.WriteFile(p, launcher.ProxyPlist(bin, configPath()), 0o644)
 }
 
 func uninstall() int {

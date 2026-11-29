@@ -7,22 +7,70 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/olshanskiyvv/local-macos-dns-ui/internal/config"
 )
 
 type Server struct {
-	cfg config.Config
+	mu           sync.Mutex
+	cfg          config.Config
+	cfgPath      string
+	portOverride int
+	modTime      time.Time
 }
 
 func New(cfg config.Config) *Server { return &Server{cfg: cfg} }
 
+// NewFromPath reloads the config when it changes; portOverride forces the
+// listen port (the root daemon uses 80).
+func NewFromPath(path string, portOverride int) (*Server, error) {
+	cfg, err := config.Load(path)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{cfg: cfg, cfgPath: path, portOverride: portOverride}
+	s.applyPort()
+	if fi, err := os.Stat(path); err == nil {
+		s.modTime = fi.ModTime()
+	}
+	return s, nil
+}
+
+func (s *Server) applyPort() {
+	if s.portOverride > 0 {
+		s.cfg.Proxy.Port = s.portOverride
+	}
+}
+
+func (s *Server) current() config.Config {
+	if s.cfgPath != "" {
+		if fi, err := os.Stat(s.cfgPath); err == nil {
+			s.mu.Lock()
+			if !fi.ModTime().Equal(s.modTime) {
+				if c, err := config.Load(s.cfgPath); err == nil {
+					s.cfg = c
+					s.applyPort()
+					s.modTime = fi.ModTime()
+				}
+			}
+			s.mu.Unlock()
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg
+}
+
 func (s *Server) Handler() http.Handler { return http.HandlerFunc(s.serve) }
 
 func (s *Server) ListenAndServe() error {
-	addr := net.JoinHostPort(s.cfg.Proxy.Listen, strconv.Itoa(s.cfg.Proxy.Port))
+	cfg := s.current()
+	addr := net.JoinHostPort(cfg.Proxy.Listen, strconv.Itoa(cfg.Proxy.Port))
 	return (&http.Server{Addr: addr, Handler: s.Handler()}).ListenAndServe()
 }
 
@@ -34,8 +82,8 @@ func normalizeHost(h string) string {
 	return strings.TrimSuffix(strings.ToLower(h), ".")
 }
 
-func (s *Server) recordFor(host string) (config.Record, bool) {
-	for _, rec := range s.cfg.Records {
+func recordFor(cfg config.Config, host string) (config.Record, bool) {
+	for _, rec := range cfg.Records {
 		if rec.Port <= 0 {
 			continue
 		}
@@ -47,8 +95,9 @@ func (s *Server) recordFor(host string) (config.Record, bool) {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	cfg := s.current()
 	host := normalizeHost(r.Host)
-	rec, ok := s.recordFor(host)
+	rec, ok := recordFor(cfg, host)
 	if !ok {
 		http.Error(w, "no route for "+host, http.StatusNotFound)
 		return

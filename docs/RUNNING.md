@@ -84,3 +84,14 @@ sudo ./bin/localdns install
 
 Only records with a port are proxied; targets must be loopback (SSRF guard).
 HTTP on 80 only in v3; HTTPS/443 and TLS are a later iteration.
+
+### If you already installed an older build
+
+The first root proxy daemon bound 8080 instead of 80 and read root's config.
+Re-install to repair:
+
+```bash
+make build
+sudo ./bin/localdns install          # bootouts + re-bootstraps the proxy on :80
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.olshanskiyvv.localdns.plist 2>/dev/null || true
+```

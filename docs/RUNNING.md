@@ -123,3 +123,11 @@ proxy daemon and only passes `--tls` when HTTPS is enabled).
 `install` now copies the binary to `/usr/local/bin/localdns` and points both
 launchd jobs there, so the system daemon does not depend on a path inside your
 home directory. It prints the `launchctl bootstrap` error if loading fails.
+
+## Verifying split-DNS names
+
+`dig <name>.internal` can return nothing even when everything works: on macOS
+`dig` queries the default nameserver directly and bypasses mDNSResponder's
+split-DNS routing. Verify with `dscacheutil -q host -a name <name>` or
+`ping <name>`, or query the local server explicitly:
+`dig @127.0.0.1 -p 5300 <name> A`.
